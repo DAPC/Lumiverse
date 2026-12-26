@@ -92,6 +92,9 @@ async function recoverPooledGenerationOnce(chatId: string): Promise<void> {
     // swipe anchors or replay their buffers after that rejection.
     if (useStore.getState().activeGenerationId !== genStatus.generationId) return
     latest.setStreamingSwipeId(genStatus.targetSwipeId ?? null, genStatus.backgroundSwipe === true)
+    // Restore the true request time so the waiting timer survives navigation
+    // / reconnect instead of restarting from this poll.
+    if (genStatus.startedAt) latest.setStreamingStartedAt(genStatus.startedAt)
   }
 
   if (

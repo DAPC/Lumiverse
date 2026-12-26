@@ -150,6 +150,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
     streamingReasoning: '',
     streamingReasoningDuration: null,
     streamingReasoningStartedAt: null,
+    streamingStartedAt: null,
     streamingError: null,
     activeGenerationId: null,
     regeneratingMessageId: null,
@@ -202,6 +203,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
         streamingReasoning: '',
         streamingReasoningDuration: null,
         streamingReasoningStartedAt: null,
+        streamingStartedAt: null,
         streamingError: null,
         activeGenerationId: null,
         regeneratingMessageId: null,
@@ -364,6 +366,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
         streamingReasoning: '',
         streamingReasoningDuration: null,
         streamingReasoningStartedAt: null,
+        streamingStartedAt: Date.now(),
         streamingError: null,
         activeGenerationId: null,
         regeneratingMessageId: nextRegeneratingMessageId,
@@ -397,6 +400,9 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
       if (current.isStreaming && !current.activeGenerationId) {
         set({
           activeGenerationId: generationId,
+          // Keep the beginStreaming timestamp (request-sent moment); only
+          // stamp now if the optimistic path never did.
+          streamingStartedAt: current.streamingStartedAt ?? Date.now(),
           streamingRenderMode: renderMode ?? null,
           regeneratingMessageId: resolvedRegeneratingMessageId,
           streamingGenerationType: resolvedGenerationType ?? null,
@@ -432,6 +438,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
         streamingReasoning: '',
         streamingReasoningDuration: null,
         streamingReasoningStartedAt: null,
+        streamingStartedAt: Date.now(),
         streamingError: null,
         activeGenerationId: generationId,
         regeneratingMessageId: nextRegeneratingMessageId,
@@ -509,6 +516,10 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
       set({ streamingReasoningStartedAt: ts })
     },
 
+    setStreamingStartedAt: (ts) => {
+      set({ streamingStartedAt: ts })
+    },
+
     appendStreamToken: (token, offset) => {
       if (get().streamingNavigationPaused) return 'stale'
       // CoT detection (reasoning prefix/suffix separation) is now handled
@@ -572,7 +583,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
       set((state) => ({
         ...(message ? { messages: state.messages.map((current) => current.id === message.id
           ? preserveNewerMessageRevisions([current], [message])[0] : current) } : {}),
-        isStreaming: false, streamingNavigationPaused: false, streamingContent: '', streamingReasoning: '', streamingReasoningDuration: null, streamingReasoningStartedAt: null, streamingError: null, activeGenerationId: null, regeneratingMessageId: null, streamingSwipeId: null, streamingPreserveSwipe: false, streamingRenderMode: null,
+        isStreaming: false, streamingNavigationPaused: false, streamingContent: '', streamingReasoning: '', streamingReasoningDuration: null, streamingReasoningStartedAt: null, streamingStartedAt: null, streamingError: null, activeGenerationId: null, regeneratingMessageId: null, streamingSwipeId: null, streamingPreserveSwipe: false, streamingRenderMode: null,
         lastCompletedGenerationType: !state.isStreaming || (id && endedGenerationIds.get(id) === false)
           ? state.lastCompletedGenerationType : state.streamingGenerationType,
         streamingGenerationType: null,
@@ -601,6 +612,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
           streamingReasoning: '',
           streamingReasoningDuration: null,
           streamingReasoningStartedAt: null,
+          streamingStartedAt: null,
           streamingError: null,
           activeGenerationId: null,
           regeneratingMessageId: null,
@@ -633,6 +645,7 @@ export const createChatSlice: StateCreator<ChatSlice> = (set, get) => {
           streamingReasoning: '',
           streamingReasoningDuration: null,
           streamingReasoningStartedAt: null,
+          streamingStartedAt: null,
           activeGenerationId: null,
           regeneratingMessageId: null,
           streamingSwipeId: null, streamingPreserveSwipe: false, streamingRenderMode: null,

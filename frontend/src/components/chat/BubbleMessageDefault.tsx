@@ -31,6 +31,7 @@ import { useStore } from '@/store'
 import { requestHostIntent } from '@/lib/hostIntents'
 import type { Message } from '@/types/api'
 import type { GenerationMetrics } from '@/types/ws-events'
+import { formatGenerationDuration } from '@/lib/generationDuration'
 import styles from './BubbleMessage.module.css'
 import clsx from 'clsx'
 
@@ -137,6 +138,12 @@ function MetaPill({ index, timestamp, tokenCount, isHidden, isUser, generationMe
         <span className={styles.metaSegment}>
           <span className={styles.metaDot}>&middot;</span>
           {tokenCount}t
+        </span>
+      )}
+      {!isUser && generationMetrics?.durationMs != null && generationMetrics.durationMs > 0 && (
+        <span className={styles.metaSegment}>
+          <span className={styles.metaDot}>&middot;</span>
+          {formatGenerationDuration(generationMetrics.durationMs)}
         </span>
       )}
       {isHidden && (

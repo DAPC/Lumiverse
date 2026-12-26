@@ -31,6 +31,7 @@ import ContextMenu, { type ContextMenuEntry } from '@/components/shared/ContextM
 import ConfirmationModal from '@/components/shared/ConfirmationModal'
 import type { Message } from '@/types/api'
 import type { GenerationMetrics } from '@/types/ws-events'
+import { formatGenerationDuration } from '@/lib/generationDuration'
 import styles from './MinimalMessage.module.css'
 import clsx from 'clsx'
 
@@ -136,6 +137,12 @@ function MetaPill({ index, timestamp, tokenCount, isHidden, isUser, generationMe
         <span className={styles.metaSegment}>
           <span className={styles.metaDot}>&middot;</span>
           {tokenCount}t
+        </span>
+      )}
+      {!isUser && generationMetrics?.durationMs != null && generationMetrics.durationMs > 0 && (
+        <span className={styles.metaSegment}>
+          <span className={styles.metaDot}>&middot;</span>
+          {formatGenerationDuration(generationMetrics.durationMs)}
         </span>
       )}
       {isHidden && (
