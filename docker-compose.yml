@@ -1,6 +1,6 @@
 services:
   lumiverse:
-    image: ghcr.io/prolix-oc/lumiverse:latest
+    image: ghcr.io/dapc/lumiverse:latest
     container_name: lumiverse
     ports:
       - "${PORT:-7860}:${PORT:-7860}"
