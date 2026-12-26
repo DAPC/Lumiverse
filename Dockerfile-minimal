@@ -1,0 +1,230 @@
+# =============================================================================
+# Lumiverse Backend — Minimal Image (Alpine, local-context build)
+# =============================================================================
+# Builds from the local repo checkout (build context = repo root):
+#
+#   docker build -f Dockerfile-minimal -t lumiverse:minimal .
+#
+# CI (.github/workflows/docker-minimal.yml) builds this on every push to
+# main and publishes linux/arm64 to GHCR as ghcr.io/dapc/lumiverse.
+#
+# Base: Alpine (musl) — every native dependency ships a working musl build:
+#   - @lancedb/lancedb publishes @lancedb/lancedb-linux-*-musl bindings, but the
+#     0.27.0–0.33.0 musl binaries are broken upstream (unresolved AVX-512
+#     symbol, lancedb/lancedb#3200). The fixed builds start at 0.37.1-beta.1;
+#     released lockfiles may still pin older broken versions, so the backend
+#     stage re-adds the fixed build before the frozen install.
+#   - sharp ships @img/sharp-{,-libvips-}linuxmusl-* prebuilds
+#   - ffmpeg-static ships a statically-linked binary (libc-independent)
+#   - apache-arrow, @zilliz/milvus2-sdk-node, jsdom, etc. are pure JS
+# Supports: linux/arm64 (CI) — amd64 also works with --platform linux/amd64
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Stage 0: Local source (build context). Later stages copy only what they
+# need out of /src; .dockerignore + the workflow's sparse checkout keep
+# node_modules, frontend/dist, data/, and desktop/ out of the context.
+# ---------------------------------------------------------------------------
+FROM alpine:3.21 AS source
+
+WORKDIR /src
+COPY . .
+
+RUN find ./src -name '*.test.ts' -delete
+
+# ---------------------------------------------------------------------------
+# Stage 1: Build frontend (Vite + TypeScript)
+# ---------------------------------------------------------------------------
+FROM oven/bun:1-alpine AS frontend-build
+WORKDIR /app/frontend
+
+# Install dependencies first (cache layer)
+COPY --from=source /src/frontend/package.json /src/frontend/bun.lock* ./
+COPY --from=source /src/frontend/patches/ ./patches/
+COPY --from=source /src/frontend/scripts/postinstall-bindings.cjs ./scripts/
+# Fail loudly if the lockfile is missing or out of sync. Do NOT fall back to a
+# non-frozen `bun install` — that silently re-resolves caret ranges and lets the
+# dependency tree drift away from what was tested. The lockfile is committed.
+RUN bun install --frozen-lockfile
+
+# FRONTEND_REFRESH: cache-busting marker for the Vite build layer below. Bump
+# (or pass via --build-arg) to force a fresh Vite bundle without invalidating
+# the rest of the image. Source changes already invalidate the COPY layer, so
+# you only need this when external inputs (dependency hot-fixes, build-time
+# env) demand a rebuild.
+ARG FRONTEND_REFRESH=unset
+
+# Build frontend. Drop any prebuilt frontend/dist first or the build script's
+# staged-promote rename (dist -> backup) hits EXDEV across the COPY layer
+# boundary (.dockerignore already excludes a local dist from the context).
+COPY --from=source /src/frontend/ ./
+# generate-theme-reference (part of `bun run build`) scans the docs trees at
+# ../user-docs/docs and ../developer-docs/docs relative to the frontend root.
+COPY --from=source /src/user-docs/docs/ /app/user-docs/docs/
+COPY --from=source /src/developer-docs/docs/ /app/developer-docs/docs/
+# Browser-safe modules shared with the server must retain their repository-
+# relative paths in this isolated stage (the backend source is copied only
+# in the runtime stage). Mirrors the main Dockerfile's frontend stage.
+COPY --from=source /src/src/shared/ /app/src/shared/
+COPY --from=source /src/src/image-gen/image-input.ts /app/src/image-gen/
+COPY --from=source /src/src/utils/regex-action-signature.ts /app/src/utils/
+COPY --from=source /src/src/utils/theme-config.ts /app/src/utils/
+COPY --from=source /src/src/utils/theme-pack.ts /app/src/utils/
+COPY --from=source /src/src/utils/uuid.ts /app/src/utils/
+RUN rm -rf dist \
+    && echo "frontend-refresh: ${FRONTEND_REFRESH}" \
+    && bun run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: Install backend production dependencies. Built on Alpine so the
+# -musl platform bindings are resolved from the lockfile (bun installs every
+# platform variant; the glibc-only ones are pruned right after).
+# ---------------------------------------------------------------------------
+FROM oven/bun:1-alpine AS backend-deps
+
+WORKDIR /app
+
+COPY --from=source /src/package.json /src/bun.lock* ./
+# Released lockfiles may pin @lancedb/lancedb to a version whose musl binary is
+# broken (see the header comment). Re-add the first fixed build, which rewrites
+# the image-local package.json + lockfile, then re-validate frozen. The
+# subsequent production install prunes devDependencies again.
+# Prune dead weight in the SAME layer as the install (a later `rm` would only
+# white-out files and leave the bytes in the layer below):
+#   - Bun installs the platform optional deps for every target (gnu + musl,
+#     x64 + arm64). On Alpine only the musl builds are loadable.
+#   - onnxruntime-node/-web + @huggingface/transformers are pulled in by
+#     @lancedb/lancedb's optional text-embedding API (embedding()).
+#     Lumiverse never imports them (it has its own embedding service), and
+#     onnxruntime's install script is blocked by bun anyway — together they
+#     add ~260 MiB.
+#   - Dead weight that no runtime code path touches (~120 MiB): markdown docs,
+#     sourcemaps (*.map) used only to pretty-print stack traces, TypeScript
+#     declarations (*.d.ts — type-checking only, erased before execution), and
+#     package-bundled test/example/docs directories. NOTE: plain *.ts files in
+#     node_modules are deliberately KEPT — some packages ship executable TS
+#     entry points that bun runs directly, unlike *.d.ts which is never loaded.
+#     LICENSE files are kept as well (tiny, and good hygiene).
+#   - gpt-tokenizer ships 4x module formats (cjs/esm/src/dist ~18 MiB) + raw
+#     .tiktoken data (6.7 MiB). Runtime only ever does
+#     `import("gpt-tokenizer/encoding/cl100k_base")` /
+#     `import("gpt-tokenizer/encoding/o200k_base")`, which resolves via the
+#     exports map to esm/*.js (which in turn only needs esm/bpeRanks/*.js).
+#     cjs/src/dist/data are never loaded — drop them (~20 MiB).
+#   - js-tiktoken: runtime only ever does `import("js-tiktoken/lite")`, which
+#     resolves to dist/lite.js + dist/chunk-*.js (~20 KiB). The full
+#     dist/index.* (10.6 MiB) + dist/ranks/* (11 MiB) bundles are never
+#     imported — drop them (~21 MiB).
+#   - onnxruntime-common is left over after the onnxruntime-node/-web +
+#     @huggingface removal above (same dead text-embedding path) — drop it.
+RUN bun add @lancedb/lancedb@0.37.1-beta.1 \
+    && bun install --production --frozen-lockfile \
+    && rm -rf \
+         node_modules/@lancedb/lancedb-linux-*-gnu \
+         node_modules/@img/sharp-libvips-linux-* \
+         node_modules/@img/sharp-linux-* \
+         node_modules/onnxruntime-node \
+         node_modules/onnxruntime-web \
+         node_modules/onnxruntime-common \
+         node_modules/@huggingface \
+         node_modules/gpt-tokenizer/cjs \
+         node_modules/gpt-tokenizer/src \
+         node_modules/gpt-tokenizer/dist \
+         node_modules/gpt-tokenizer/data \
+         node_modules/js-tiktoken/dist/index.cjs \
+         node_modules/js-tiktoken/dist/index.js \
+         node_modules/js-tiktoken/dist/ranks \
+         node_modules/.cache \
+         /tmp/* \
+    && cd node_modules \
+    && find . -type f \( -name '*.md' -o -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.test.js' -o -name '*.spec.js' \) -delete \
+    && find . -type d \( -name '__tests__' -o -name 'test' -o -name 'tests' \
+          -o -name 'example' -o -name 'examples' -o -name 'docs' \) \
+          -prune -exec rm -rf {} +
+
+# ---------------------------------------------------------------------------
+# Stage 3: Runtime — bare Alpine + bun binary only. Smaller than oven/bun:alpine
+# (no entrypoint wrapper, node-fallback shims, or duplicate apk-managed libs).
+# ---------------------------------------------------------------------------
+FROM alpine:3.21
+
+# CA_REFRESH: cache-busting marker for the apk layer below. Bump (or pass via
+# --build-arg) to force apk to re-fetch the `ca-certificates` package so the
+# image's TLS trust store stays current. Bun reads
+# /etc/ssl/certs/ca-certificates.crt for outbound TLS; keeping that file fresh
+# is what fixes "unable to verify the first certificate" and similar failures
+# talking to LLM / MCP / OAuth endpoints.
+ARG CA_REFRESH=unset
+# NOTE: `git` is intentionally NOT installed. The only runtime use is
+# utils/git-metadata.ts (`git rev-parse --is-inside-work-tree` for the
+# operator status page), which treats any non-zero exit as "unknown" — but
+# Bun.spawnSync THROWS (ENOENT) when the binary is missing entirely, which
+# would 500 the /info + operator endpoints. The 20-byte shim below preserves
+# the "git exists but not in a work-tree" behaviour (exit 128, empty stdout)
+# while saving ~15 MiB (git + libcurl + libexpat + pcre2).
+RUN echo "ca-refresh: ${CA_REFRESH}" \
+    && apk add --no-cache \
+         ca-certificates \
+         libgcc \
+         libstdc++ \
+         smartmontools \
+    && rm -rf /var/cache/apk/* /usr/share/man/* \
+    && printf '#!/bin/sh\nexit 128\n' > /usr/local/bin/git \
+    && chmod +x /usr/local/bin/git
+
+# bun runtime, lifted from the build image. bunx is intentionally NOT copied:
+# it is a full ~74 MB duplicate of the same binary (not a symlink), and nothing
+# in the image (CMD, HEALTHCHECK) ever invokes it.
+COPY --from=frontend-build /usr/local/bin/bun /usr/local/bin/bun
+
+ARG LUMIVERSE_VERSION=latest
+LABEL org.opencontainers.image.title="Lumiverse"
+LABEL org.opencontainers.image.description="AI chat application server"
+LABEL org.opencontainers.image.source="https://github.com/DAPC/Lumiverse"
+LABEL org.opencontainers.image.version="${LUMIVERSE_VERSION}"
+
+# Non-root user (matches the oven/bun image's UID)
+RUN adduser -D -u 1000 bun
+
+WORKDIR /app
+
+# Backend dependencies (musl builds)
+COPY --from=backend-deps /app/node_modules ./node_modules
+
+# Built frontend assets + manifest used by spindle.version.getFrontend()
+COPY --from=frontend-build /app/frontend/dist ./frontend/dist
+COPY --from=frontend-build /app/frontend/package.json ./frontend/package.json
+
+# Backend source from the build context. Colocated *.test.ts files are
+# already pruned in the source stage (same layer as the COPY, so no whiteout
+# waste in this COPY).
+COPY --from=source /src/package.json ./
+COPY --from=source /src/src/ ./src/
+
+# Create data directory with correct ownership
+RUN mkdir -p /app/data && chown -R bun:bun /app/data
+
+# Environment defaults — all overridable via docker-compose
+ENV NODE_ENV=production
+ENV PORT=7860
+ENV DATA_DIR=/app/data
+ENV FRONTEND_DIR=/app/frontend/dist
+# Docker containers sit behind reverse proxies / port mappings, so LAN IP
+# auto-detection is meaningless. Default to accepting any origin; override
+# with TRUSTED_ORIGINS for stricter setups.
+ENV TRUST_ANY_ORIGIN=true
+
+EXPOSE 7860
+
+# Persist database, encryption identity, avatars, images, extensions
+VOLUME /app/data
+
+# Health check — hit the root (serves frontend) to verify the server is alive
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD bun -e "fetch('http://localhost:' + (Bun.env.PORT || '7860')).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+# Run as non-root
+USER bun
+
+# Direct entry point — no interactive runner, logs go to stdout/stderr
+CMD ["bun", "run", "src/index.ts"]
