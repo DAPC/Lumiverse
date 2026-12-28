@@ -19,9 +19,17 @@ mock.module('@/api/generate', () => ({ generateApi: { start: (input: Record<stri
 mock.module('@/i18n', () => ({ default: { t: (key: string) => key } }))
 const { createChatSlice } = await import('@/store/slices/chat')
 const { executeSwipe } = await import('./useSwipeAction')
-const message = (): Message => ({ id: 'reply', chat_id: 'chat', index_in_chat: 0, is_user: false,
+const message = (): Message => ({ id: 'reply', chat_id: 'chat', index_in_chat: 2, is_user: false,
   name: 'Assistant', content: 'reading', swipes: ['reading', 'another'], swipe_id: 0, swipe_dates: [1, 2],
   send_date: 1, created_at: 1, extra: {}, parent_message_id: null, branch_id: null })
+
+const olderReply = (): Message => ({ ...message(), swipe_id: 1, content: 'another' })
+const laterUser = (): Message => ({ id: 'later', chat_id: 'chat', index_in_chat: 3, is_user: true,
+  name: 'User', content: 'next turn', swipes: ['next turn'], swipe_id: 0, swipe_dates: [3],
+  send_date: 3, created_at: 3, extra: {}, parent_message_id: null, branch_id: null })
+const greeting = (): Message => ({ ...message(), id: 'greeting', index_in_chat: 0, content: 'opening',
+  swipes: ['opening'], swipe_id: 0, swipe_dates: [0], send_date: 0, created_at: 0,
+  extra: { greeting: true } })
 
 beforeEach(() => {
   store = createStore<ChatSlice>()(createChatSlice)
@@ -55,6 +63,33 @@ describe('native background swipe action', () => {
     await executeSwipe(message(), 'chat', 'right', { background: true })
     store.getState().setActiveChat('other')
     await feedback!.onSkip()
+    expect(request).toBeUndefined()
+  })
+
+  test('swiping past the last swipe of an older reply regenerates that reply', async () => {
+    store.getState().setMessages([greeting(), olderReply(), laterUser()])
+    const action = executeSwipe(olderReply(), 'chat', 'right')
+    expect(request).toMatchObject({ generation_type: 'swipe', message_id: 'reply' })
+    expect(request?.background_swipe).toBeUndefined()
+    finish({ generationId: 'generation' }); await action
+    expect(store.getState().activeGenerationId).toBe('generation')
+    store.getState().stopStreaming()
+  })
+
+  test('background swipe of an older reply keeps the selected swipe', async () => {
+    store.getState().setMessages([greeting(), olderReply(), laterUser()])
+    const action = executeSwipe(olderReply(), 'chat', 'right', { background: true })
+    expect(request).toMatchObject({ background_swipe: true, generation_type: 'swipe', message_id: 'reply' })
+    expect(store.getState()).toMatchObject({ streamingSwipeId: 2, streamingPreserveSwipe: true })
+    expect(store.getState().messages.find((m) => m.id === 'reply')).toMatchObject({ swipe_id: 1, content: 'another' })
+    finish({ generationId: 'generation' }); await action
+    store.getState().stopStreaming()
+  })
+
+  test('the opening greeting cannot be swiped into a generation', async () => {
+    store.getState().setMessages([greeting(), laterUser()])
+    await executeSwipe(greeting(), 'chat', 'right')
+    await executeSwipe(greeting(), 'chat', 'right', { background: true })
     expect(request).toBeUndefined()
   })
 })

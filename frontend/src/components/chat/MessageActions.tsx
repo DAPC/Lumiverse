@@ -1,4 +1,4 @@
-import { Pencil, Trash2, Copy, Check, BarChart3, EyeOff, Eye, Volume2, Square, Anchor } from 'lucide-react'
+import { Pencil, Trash2, Copy, Check, BarChart3, EyeOff, Eye, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +8,9 @@ import styles from './MessageActions.module.css'
 
 interface MessageActionsProps {
   onEdit: () => void
+  /** Regenerate this reply as a new swipe. Only supplied for regenerable
+   *  assistant replies (never user messages or the opening greeting). */
+  onRegenerate?: () => void
   onDelete: () => void
   onToggleHidden: () => void
   onToggleContextAnchor: () => void
@@ -32,6 +35,7 @@ interface MessageActionsProps {
 
 export default function MessageActions({
   onEdit,
+  onRegenerate,
   onDelete,
   onToggleHidden,
   onToggleContextAnchor,
@@ -89,6 +93,11 @@ export default function MessageActions({
           aria-pressed={isPlaying}
         >
           {showStopIcon ? <Square size={13} /> : <Volume2 size={13} />}
+        </Button>
+      )}
+      {onRegenerate && (
+        <Button size="icon-sm" variant="ghost" onClick={onRegenerate} title={t('regenerate')} aria-label={t('regenerate')}>
+          <RotateCw size={13} />
         </Button>
       )}
       <Button

@@ -52,6 +52,8 @@ Hover over a message and click the **delete** button to remove it. Deleted messa
 
 Don't like the AI's last response? Click **Regenerate** to get a new one. The previous response isn't lost — it becomes a swipe you can navigate back to.
 
+You can also regenerate **older replies**, not just the latest one. Every assistant reply except the opening greeting has a **Regenerate** action in its message actions (and right-click/context menu); swiping right past its last swipe does the same thing. The new swipe is generated with your current settings from the conversation as it stood just before that reply — later messages are left untouched, so you can explore a different direction at that point in the story and keep reading from there.
+
 ---
 
 ## Swipes
@@ -75,7 +77,7 @@ Existing replies without saved variable history cannot have their earlier state 
 
 ### Generate while reading
 
-On the final assistant reply, **Ctrl+click** the right swipe arrow (Windows/Linux)
+On any regenerable assistant reply (including older ones), **Ctrl+click** the right swipe arrow (Windows/Linux)
 or **Cmd+click** it (Mac) to generate another swipe while keeping the current
 response selected. On mobile, **hold the right swipe arrow** for the same action;
 its context menu is suppressed. **Ctrl/Cmd+Right Arrow** also starts a background

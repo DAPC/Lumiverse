@@ -13,6 +13,8 @@ export interface SwipeActionResult {
   atFirst: boolean
   atLast: boolean
   isLastAssistantMessage: boolean
+  /** Any assistant reply except the opening greeting can spawn a new swipe. */
+  canRegenerate: boolean
   disableLeft: boolean
   disableRight: boolean
   /** True when this message is the one a generation is actively streaming into. */
@@ -64,12 +66,17 @@ export default function useSwipeAction(message: Message, chatId: string): SwipeA
 
   const atFirst = message.swipe_id <= 0
   const atLast = message.swipe_id >= message.swipes.length - 1
+  // The opening greeting (index 0, rendered with the GreetingNav picker) is
+  // authored content, not a generation target. Every other assistant reply —
+  // including older ones with later turns after them — can be regenerated;
+  // the backend reassembles the prompt as of that reply.
+  const canRegenerate = !message.is_user && message.index_in_chat !== 0
   // Navigating between existing swipes never touches the active stream, so it
   // stays enabled mid-generation. The only blocked action is the one that would
-  // START a new generation: swiping right past the last swipe of the last
-  // assistant message while one is already in flight.
+  // START a new generation: swiping right past the last swipe of a
+  // regenerable reply while one is already in flight.
   const disableLeft = atFirst
-  const disableRight = atLast && (!isLastAssistantMessage || isStreaming)
+  const disableRight = atLast && (!canRegenerate || isStreaming)
 
   const doRegenerate = useCallback(async (feedback?: string | null) => {
     if (isStreaming) return
@@ -133,9 +140,9 @@ export default function useSwipeAction(message: Message, chatId: string): SwipeA
     async (direction: 'left' | 'right') => {
       if (direction === 'left' && atFirst) return
       if (direction === 'right' && atLast) {
-        // The trailing edge of the last assistant message spawns a new swipe —
+        // The trailing edge of any regenerable reply spawns a new swipe —
         // but not while a generation is already running (that would abort it).
-        if (isLastAssistantMessage && !isStreaming) {
+        if (canRegenerate && !isStreaming) {
           await handleRegenerate()
         }
         return
@@ -143,10 +150,10 @@ export default function useSwipeAction(message: Message, chatId: string): SwipeA
 
       await swipeSavedReply(message, chatId, direction, isLastAssistantMessage)
     },
-    [chatId, message, atFirst, atLast, isLastAssistantMessage, isStreaming, handleRegenerate]
+    [chatId, message, atFirst, atLast, isLastAssistantMessage, isStreaming, canRegenerate, handleRegenerate]
   )
 
-  return { handleSwipe, handleRegenerate, atFirst, atLast, isLastAssistantMessage, disableLeft, disableRight, isStreamTarget, liveSwipeId }
+  return { handleSwipe, handleRegenerate, atFirst, atLast, isLastAssistantMessage, canRegenerate, disableLeft, disableRight, isStreamTarget, liveSwipeId }
 }
 
 /**
@@ -159,13 +166,16 @@ export async function executeSwipe(message: Message, chatId: string, direction: 
   const atFirst = message.swipe_id <= 0
   const atLast = message.swipe_id >= message.swipes.length - 1
   const isLastAssistant = !message.is_user && state.messages.length > 0 && state.messages[state.messages.length - 1].id === message.id
+  // Mirrors the hook: any assistant reply except the opening greeting can
+  // spawn a new swipe, whether or not later turns follow it.
+  const canRegenerate = !message.is_user && message.index_in_chat !== 0
 
   const background = options?.background === true
-  if (background && (state.isStreaming || !isLastAssistant || state.activeChatId !== chatId)) return
+  if (background && (state.isStreaming || !canRegenerate || state.activeChatId !== chatId)) return
   if (direction === 'left' && atFirst) return
-  if (direction === 'right' && atLast && !isLastAssistant) return
+  if (direction === 'right' && atLast && !canRegenerate) return
 
-  if (direction === 'right' && isLastAssistant && (atLast || background)) {
+  if (direction === 'right' && canRegenerate && (atLast || background)) {
     // Spawning a new swipe is the only swipe action blocked mid-generation.
     if (state.isStreaming) return
     const { regenFeedback, openModal, beginStreaming, startStreaming, setStreamingError, activeProfileId, activePersonaId, getActivePresetForGeneration } = state
@@ -174,9 +184,12 @@ export async function executeSwipe(message: Message, chatId: string, direction: 
       // Revalidate after the optional feedback dialog: navigation or another
       // generation may have superseded the action while it was open.
       const latest = useStore.getState()
-      if (background && (latest.activeChatId !== chatId || latest.isStreaming || latest.messages.at(-1)?.id !== message.id)) return
-      const target = background ? latest.messages.at(-1)! : message
-      const cancelFollow = background ? undefined : followChatTailAfter(chatId, 'regeneration', message.id)
+      const latestTarget = latest.messages.find((m) => m.id === message.id)
+      if (background && (latest.activeChatId !== chatId || latest.isStreaming || !latestTarget || latestTarget.is_user || latestTarget.index_in_chat === 0)) return
+      const target = latestTarget ?? message
+      // Only the tail reply pulls the viewport along; regenerating an older
+      // reply streams in place where the reader already is.
+      const cancelFollow = !background && latest.messages.at(-1)?.id === message.id ? followChatTailAfter(chatId, 'regeneration', message.id) : undefined
       beginStreaming(message.id, 'swipe', background ? target.swipes.length : undefined)
       const epoch = useStore.getState().getGenerationEpoch()
       const superseded = () => background && (useStore.getState().activeChatId !== chatId || useStore.getState().getGenerationEpoch() !== epoch)

@@ -198,6 +198,13 @@ describe("startGeneration edit-and-send", () => {
     expect(addSwipe).not.toHaveBeenCalled();
   });
 
+  test("swipe/regenerate explicitly targeting the greeting is rejected before staging", async () => {
+    assistant = { ...assistant, index_in_chat: 0 };
+    await expect(startGeneration({ userId: USER, chat_id: CHAT, generation_type: "swipe", message_id: ASSISTANT_ID })).rejects.toThrow("Cannot regenerate the greeting");
+    await expect(startGeneration({ userId: USER, chat_id: CHAT, generation_type: "regenerate", message_id: ASSISTANT_ID })).rejects.toThrow("Cannot regenerate the greeting");
+    expect(addSwipe).not.toHaveBeenCalled();
+  });
+
   test("background start cannot abort an existing generation", async () => {
     const started = await startGeneration({ userId: USER, chat_id: CHAT, generation_type: "swipe", message_id: ASSISTANT_ID, background_swipe: true });
     const active = getActiveGeneration(started.generationId)!;

@@ -1976,13 +1976,25 @@ export async function assemblePrompt(
     editedContextMessages = allMessages.slice(0, selectedIndex + 1);
   }
 
-  // Filter out the excluded message (e.g. regenerate/swipe target with a blank swipe)
-  // so it doesn't appear in macros, WI scanning, or any assembly path.
-  const messages = ctx.excludeMessageId
-    ? editedContextMessages.filter((m) => m.id !== ctx.excludeMessageId)
-    : editedContextMessages;
+  // History for the excluded message (e.g. regenerate/swipe target with a
+  // blank swipe) ends where the target stood: it is omitted, and later turns
+  // are its future, so they must not leak into macros, WI scanning, or any
+  // other assembly path. A target absent from the capped snapshot (an
+  // already-staged placeholder, or one past an Edit-and-Send cap) keeps the
+  // plain-exclusion fallback.
+  const excludeIndex = ctx.excludeMessageId
+    ? editedContextMessages.findIndex((m) => m.id === ctx.excludeMessageId)
+    : -1;
+  const messages = excludeIndex >= 0
+    ? editedContextMessages.slice(0, excludeIndex)
+    : ctx.excludeMessageId
+      ? editedContextMessages.filter((m) => m.id !== ctx.excludeMessageId)
+      : editedContextMessages;
   // Attribution follows the committed branch, including the original selection of a replaced response.
-  const presetHistory = capturePresetHistory(editedContextMessages, ctx.rejectedPresetHistory);
+  const presetHistory = capturePresetHistory(
+    excludeIndex >= 0 ? editedContextMessages.slice(0, excludeIndex + 1) : editedContextMessages,
+    ctx.rejectedPresetHistory,
+  );
   const contextAnchorMessageId =
     typeof chat.metadata?.context_history_anchor_message_id === "string"
       ? chat.metadata.context_history_anchor_message_id

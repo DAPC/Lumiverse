@@ -86,9 +86,16 @@ export async function prefetchAssemblyData(ctx: AssemblyContext): Promise<Prefet
   const allMessages = profiler.measureSync("messages", () =>
     chatsSvc.getMessages(ctx.userId, ctx.chatId)
   );
-  const messages = ctx.excludeMessageId
-    ? allMessages.filter(m => m.id !== ctx.excludeMessageId)
-    : allMessages;
+  // Assembly truncates history at the exclude target; mirror that here so
+  // the databank warm-up preview below embeds the same text assembly will.
+  const excludeIndex = ctx.excludeMessageId
+    ? allMessages.findIndex(m => m.id === ctx.excludeMessageId)
+    : -1;
+  const messages = excludeIndex >= 0
+    ? allMessages.slice(0, excludeIndex)
+    : ctx.excludeMessageId
+      ? allMessages.filter(m => m.id !== ctx.excludeMessageId)
+      : allMessages;
   const variableTarget = allMessages.find(message => message.id === ctx.excludeMessageId);
   const variableStateSeed = readGenerationVariableSeed(chat.metadata, variableTarget?.extra, variableTarget?.swipe_id,
     ctx.generationType === "regenerate" || ctx.generationType === "swipe");

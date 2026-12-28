@@ -1612,6 +1612,15 @@ export async function startGeneration(
     const target = input.message_id ? chatsSvc.getMessage(input.userId, input.message_id) : chatsSvc.getLastAssistantMessage(input.userId, input.chat_id);
     if (!target || target.is_user || target.chat_id !== input.chat_id) throw new Error("Invalid background swipe target");
   }
+  // The opening greeting (index 0) is authored content picked via the
+  // greeting navigator, never a generation target. Reject it explicitly when
+  // a client names it; unidentified targets keep their existing fallbacks.
+  if ((genType === "regenerate" || genType === "swipe") && input.message_id) {
+    const target = chatsSvc.getMessage(input.userId, input.message_id);
+    if (target && target.chat_id === input.chat_id && !target.is_user && target.index_in_chat === 0) {
+      throw new Error("Cannot regenerate the greeting message");
+    }
+  }
 
   // --- Per-chat generation lock ---
   // Stop any existing generation for this chat (including in-flight council tools)
@@ -2210,11 +2219,19 @@ export async function startGeneration(
             const fullCharacter = chat && fullCharacterId
               ? (await charactersSvc.getCharacterAsync(input.userId, fullCharacterId))
               : null;
-            const councilMessages = chatsSvc
-              .getMessages(input.userId, input.chat_id)
-              .filter(
-                (m) => m.id !== excludeMessageId && m.id !== stagedMessageId,
-              );
+            // Cap the council's view at the regenerate/swipe target, mirroring
+            // prompt assembly: later turns are the target's future and must
+            // not inform a replacement reply for an older message.
+            const allCouncilMessages = chatsSvc.getMessages(input.userId, input.chat_id);
+            const councilExcludeIndex = excludeMessageId
+              ? allCouncilMessages.findIndex((m) => m.id === excludeMessageId)
+              : -1;
+            const councilMessages = (councilExcludeIndex >= 0
+              ? allCouncilMessages.slice(0, councilExcludeIndex)
+              : allCouncilMessages
+            ).filter(
+              (m) => m.id !== excludeMessageId && m.id !== stagedMessageId,
+            );
             // Cap council input at the committed turn before hashing or retrieval.
             const councilEditAndSendContext = editAndSendContext;
             const councilCappedMessages = councilEditAndSendContext

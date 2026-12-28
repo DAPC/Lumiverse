@@ -12,7 +12,8 @@ const store = createStore<ChatSlice>()(createChatSlice)
 export const useFixtureStore = Object.assign((selector: (state: ChatSlice) => unknown) => useStore(store, selector), {
   getState: store.getState, setState: store.setState, subscribe: store.subscribe,
 })
-const original: Message = { id: 'reply', chat_id: 'chat', index_in_chat: 0, name: 'Assistant', is_user: false,
+// index_in_chat 2: index 0 is the opening greeting, which cannot regenerate.
+const original: Message = { id: 'reply', chat_id: 'chat', index_in_chat: 2, name: 'Assistant', is_user: false,
   content: 'Keep reading this response while a new swipe generates.', swipes: ['Keep reading this response while a new swipe generates.'], swipe_id: 0,
   swipe_dates: [1], extra: { reasoning: 'Saved reasoning' }, send_date: 1, created_at: 1, parent_message_id: null, branch_id: null }
 let target = 1

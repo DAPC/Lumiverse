@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
-import { Copy, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor } from 'lucide-react'
+import { Copy, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
 import { useStore } from '@/store'
 import { requestHostIntent } from '@/lib/hostIntents'
@@ -235,7 +235,7 @@ export default function MinimalMessageDefault({
     return scheduleSpindleInjectionReplay(message.id, cardRef.current)
   }, [message.id])
 
-  const { handleSwipe } = useSwipeAction(message, chatId)
+  const { handleSwipe, handleRegenerate, canRegenerate } = useSwipeAction(message, chatId)
   const onSwipeLeft = useCallback(() => handleSwipe('left'), [handleSwipe])
   const onSwipeRight = useCallback(() => handleSwipe('right'), [handleSwipe])
   const {
@@ -290,6 +290,12 @@ export default function MinimalMessageDefault({
       icon: (isGenerating || isPlaying) ? <Square size={14} /> : <Volume2 size={14} />,
       onClick: () => contextAction(togglePlayback),
     }] satisfies ContextMenuEntry[] : []),
+    ...(canRegenerate ? [{
+      key: 'regenerate',
+      label: t('regenerate'),
+      icon: <RotateCw size={14} />,
+      onClick: () => contextAction(handleRegenerate),
+    }] satisfies ContextMenuEntry[] : []),
     {
       key: 'toggle-hidden',
       label: isHidden ? t('messageActions.unhideFromAi') : t('messageActions.hideFromAi'),
@@ -325,7 +331,7 @@ export default function MinimalMessageDefault({
       onClick: () => contextAction(handleDelete),
     },
   ], [
-    canUseTtsAction, contextAction, handleCopy, handleDelete, handleEdit, handleFork,
+    canRegenerate, canUseTtsAction, contextAction, handleCopy, handleDelete, handleEdit, handleFork, handleRegenerate,
     handlePromptBreakdown, handleToggleHidden, handleToggleContextAnchor, hasSavedAudio, isGenerating, isHidden, isContextAnchor, isPlaying, isUser,
     togglePlayback, t, tc,
   ])
@@ -506,6 +512,7 @@ export default function MinimalMessageDefault({
         <div className={styles.actionsWrap}>
           <MessageActions
             onEdit={handleEdit}
+            onRegenerate={canRegenerate ? handleRegenerate : undefined}
             onDelete={handleDelete}
             onToggleHidden={handleToggleHidden}
             onToggleContextAnchor={handleToggleContextAnchor}

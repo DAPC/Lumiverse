@@ -45,6 +45,22 @@ for (const prefetched of [false, true]) for (const select of [false, true]) {
     expect(getMessage(userId, target.id)!.content).toBe(select ? "" : "ORIGINAL_TARGET_TEXT");
   });
 }
+for (const prefetched of [false, true]) test(`regenerating an older reply excludes later turns from history and preset history (prefetched=${prefetched})`, async () => {
+  const { chat, preset, reply } = setup(); reply("Older");
+  const target = reply("Original", "ORIGINAL_TARGET_TEXT");
+  const original = readPresetHistoryEntry(target);
+  createMessage(chat.id, { is_user: true, name: "User", content: "FUTURE_USER_TEXT" }, userId);
+  reply("Future", "FUTURE_REPLY_TEXT");
+  addSwipe(userId, target.id, "", { select: true });
+  const ctx: AssemblyContext = { userId, chatId: chat.id, presetOverride: preset, generationType: "regenerate", excludeMessageId: target.id,
+    rejectedPresetHistory: { messageId: target.id, entry: original }, skipPromptRegex: true, macroCommit: false };
+  const result = await assemblePrompt(prefetched ? { ...ctx, prefetched: await prefetchAssemblyData(ctx) } : ctx);
+  const text = JSON.stringify(result.messages);
+  expect(text).toContain("HISTORY=Original|Older");
+  expect(text).not.toContain("FUTURE_REPLY_TEXT");
+  expect(text).not.toContain("FUTURE_USER_TEXT");
+  expect(text).not.toContain("Future");
+});
 test("Edit-and-Send caps preset history at the committed user turn", async () => {
   const { chat, preset, reply } = setup(); reply("Before");
   const edited = createMessage(chat.id, { is_user: true, name: "User", content: "Edited" }, userId);

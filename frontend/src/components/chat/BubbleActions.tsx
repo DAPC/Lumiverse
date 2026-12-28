@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Copy, Check, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor } from 'lucide-react'
+import { Copy, Check, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import styles from './BubbleActions.module.css'
@@ -9,6 +9,9 @@ import styles from './BubbleActions.module.css'
 interface BubbleActionsProps {
   messageId?: string
   onEdit: () => void
+  /** Regenerate this reply as a new swipe. Only supplied for regenerable
+   *  assistant replies (never user messages or the opening greeting). */
+  onRegenerate?: () => void
   onDelete: () => void
   onToggleHidden: () => void
   onToggleContextAnchor: () => void
@@ -31,6 +34,7 @@ interface BubbleActionsProps {
 export default function BubbleActions({
   messageId,
   onEdit,
+  onRegenerate,
   onDelete,
   onToggleHidden,
   onToggleContextAnchor,
@@ -81,6 +85,16 @@ export default function BubbleActions({
           aria-pressed={isPlaying}
         >
           {showStopIcon ? <Square size={13} /> : <Volume2 size={13} />}
+        </button>
+      )}
+      {onRegenerate && (
+        <button
+          type="button"
+          onClick={onRegenerate}
+          title={t('regenerate')}
+          aria-label={t('regenerate')}
+        >
+          <RotateCw size={13} />
         </button>
       )}
       <button
