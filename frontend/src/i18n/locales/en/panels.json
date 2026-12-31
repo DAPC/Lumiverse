@@ -1410,6 +1410,7 @@
       "addVariant": "Add variant",
       "default": "Default",
       "deleteVariant": "Delete variant",
+      "duplicateVariant": "Duplicate variant",
       "addVariantTitle": "Add variant",
       "fieldPlaceholder": "{{label}}...",
       "setDefaultMenu": "Set as default…",

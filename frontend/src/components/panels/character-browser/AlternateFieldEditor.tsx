@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Plus, X, Pencil, Check, ChevronDown, Star } from 'lucide-react'
+import { Plus, X, Pencil, Check, ChevronDown, Star, Copy } from 'lucide-react'
 import { ExpandableTextarea } from '@/components/shared/ExpandedTextEditor'
 import TokenCountButton from '@/components/shared/TokenCountButton'
 import { BASE_FIELD_SELECTION } from '@/lib/avatarBindings'
@@ -112,6 +112,36 @@ export default function AlternateFieldEditor({
     onAlternatesChange(updated)
     setActiveVariantId(newVariant.id)
   }, [alternates, onAlternatesChange])
+
+  const handleDuplicateVariant = useCallback(
+    (variant: AlternateFieldVariant) => {
+      if (!alternates) return
+      const index = alternates.findIndex((v) => v.id === variant.id)
+      if (index < 0) return
+      const copy: AlternateFieldVariant = {
+        id: uuidv7(),
+        label: `${variant.label} (${tc('actions.copy')})`,
+        // The active variant's latest text lives in local state between saves.
+        content: variant.id === activeVariantId ? localVariantContent : variant.content,
+      }
+      const updated = [...alternates.slice(0, index + 1), copy, ...alternates.slice(index + 1)]
+      onAlternatesChange(updated)
+      setActiveVariantId(copy.id)
+    },
+    [activeVariantId, alternates, localVariantContent, onAlternatesChange, tc]
+  )
+
+  const handleDuplicateDefault = useCallback(() => {
+    if (!alternates) return
+    const copy: AlternateFieldVariant = {
+      id: uuidv7(),
+      label: `${t('characterEditor.alternateField.default')} (${tc('actions.copy')})`,
+      content: value,
+    }
+    onAlternatesChange([copy, ...alternates])
+    setActiveVariantId(copy.id)
+    setOpenDefaultMenuId(null)
+  }, [alternates, onAlternatesChange, tc, t, value])
 
   const handleDeleteVariant = useCallback(
     (variantId: string) => {
@@ -261,6 +291,14 @@ export default function AlternateFieldEditor({
           >
             {t('characterEditor.alternateField.default')}
           </button>
+          <button
+            type="button"
+            className={styles.variantMenuBtn}
+            title={t('characterEditor.alternateField.duplicateVariant')}
+            onClick={handleDuplicateDefault}
+          >
+            <Copy size={12} />
+          </button>
           {renderDefaultMenuButton(null)}
         </div>
         {alternates!.map((variant) => (
@@ -297,6 +335,9 @@ export default function AlternateFieldEditor({
             {renamingId !== variant.id && renderDefaultMenuButton(variant.id)}
             {activeVariantId === variant.id && renamingId !== variant.id && (
               <div className={styles.variantActions}>
+                <button type="button" onClick={() => handleDuplicateVariant(variant)} title={t('characterEditor.alternateField.duplicateVariant')}>
+                  <Copy size={10} />
+                </button>
                 <button type="button" onClick={() => handleStartRename(variant)} title={tc('actions.edit')}>
                   <Pencil size={10} />
                 </button>
