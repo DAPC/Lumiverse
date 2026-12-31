@@ -1210,27 +1210,36 @@ function getAlternateFieldSelections(
 }
 
 /**
- * Resolves per-chat alternate field selections onto a character object.
+ * Resolves alternate field selections onto a character object.
+ * Precedence per field: an explicit per-chat selection wins, then the
+ * character-level default (`extensions.alternate_field_defaults`), then the
+ * base field. The `"__base__"` sentinel is an explicit per-chat choice of the
+ * base field, so it suppresses the character-level default for that chat.
  * Returns a shallow copy with overridden fields, or the original if no overrides apply.
  */
 function resolveCharacterWithAlternateFields(
   character: Character,
   chat: Chat,
 ): Character {
-  const selections = getAlternateFieldSelections(character, chat);
-  if (!selections) return character;
+  const selections = getAlternateFieldSelections(character, chat) ?? {};
 
   const altFields = character.extensions?.alternate_fields as
     | Record<string, Array<{ id: string; label: string; content: string }>>
     | undefined;
   if (!altFields) return character;
 
+  const defaults = character.extensions?.alternate_field_defaults as
+    | Record<string, string>
+    | undefined;
+
   let hasOverride = false;
   const overrides: Record<string, string> = {};
 
   for (const field of ALTERNATE_FIELD_NAMES) {
-    const variantId = selections[field];
-    if (!variantId) continue;
+    const variantId = Object.prototype.hasOwnProperty.call(selections, field)
+      ? selections[field]
+      : defaults?.[field];
+    if (!variantId || variantId === "__base__") continue;
     const variants = altFields[field];
     if (!Array.isArray(variants)) continue;
     const variant = variants.find((v) => v.id === variantId);

@@ -4,6 +4,44 @@ import type { ChatAppearanceAction } from '@/api/chats'
 export const PRIMARY_AVATAR_ENTRY_ID = 'primary'
 export const AVATAR_BINDING_FIELDS = ['description', 'personality', 'scenario'] as const
 
+/** Explicit per-chat choice of a character's base field. Suppresses the
+ * character-level alternate-field default (`alternate_field_defaults`) for
+ * that chat only. Mirrors `BASE_FIELD_SELECTION` on the server. */
+export const BASE_FIELD_SELECTION = '__base__'
+
+export type AlternateFieldDefaults = Partial<Record<(typeof AVATAR_BINDING_FIELDS)[number], string>>
+
+/** Character-level default variant ids per field, from
+ * `extensions.alternate_field_defaults`. Entries pointing at missing
+ * variants are dropped. */
+export function getAlternateFieldDefaults(character?: Character | null): AlternateFieldDefaults {
+  const raw = character?.extensions?.alternate_field_defaults
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const altFields = character?.extensions?.alternate_fields as Record<string, Array<{ id: string }> | undefined> | undefined
+  const result: AlternateFieldDefaults = {}
+  for (const field of AVATAR_BINDING_FIELDS) {
+    const variantId = (raw as Record<string, unknown>)[field]
+    if (typeof variantId !== 'string') continue
+    const variants = altFields?.[field]
+    if (Array.isArray(variants) && variants.some((v) => v?.id === variantId)) result[field] = variantId
+  }
+  return result
+}
+
+export function setAlternateFieldDefault(
+  extensions: Record<string, any>,
+  field: (typeof AVATAR_BINDING_FIELDS)[number],
+  variantId: string | null,
+): Record<string, any> {
+  const next = { ...extensions }
+  const defaults: Record<string, string> = { ...((extensions.alternate_field_defaults as Record<string, string> | undefined) || {}) }
+  if (variantId) defaults[field] = variantId
+  else delete defaults[field]
+  if (Object.keys(defaults).length > 0) next.alternate_field_defaults = defaults
+  else delete next.alternate_field_defaults
+  return next
+}
+
 export type AvatarBindingField = (typeof AVATAR_BINDING_FIELDS)[number]
 
 export interface AvatarFieldBinding {
@@ -45,21 +83,33 @@ export function setAlternateFieldVariants(
   if (Object.keys(alternateFields).length > 0) next.alternate_fields = alternateFields
   else delete next.alternate_fields
 
-  const bindings = extensions.avatar_bindings as AvatarBindings | undefined
-  if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) return next
   const validIds = new Set(variants.map((variant) => variant.id))
-  let updatedBindings: AvatarBindings | undefined
-  for (const [avatarId, binding] of Object.entries(bindings)) {
-    if (!binding || typeof binding[field] !== 'string' || validIds.has(binding[field])) continue
-    updatedBindings ??= { ...bindings }
-    const updatedBinding = { ...binding }
-    delete updatedBinding[field]
-    if (Object.keys(updatedBinding).length > 0) updatedBindings[avatarId] = updatedBinding
-    else delete updatedBindings[avatarId]
+
+  const bindings = extensions.avatar_bindings as AvatarBindings | undefined
+  if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
+    let updatedBindings: AvatarBindings | undefined
+    for (const [avatarId, binding] of Object.entries(bindings)) {
+      if (!binding || typeof binding[field] !== 'string' || validIds.has(binding[field])) continue
+      updatedBindings ??= { ...bindings }
+      const updatedBinding = { ...binding }
+      delete updatedBinding[field]
+      if (Object.keys(updatedBinding).length > 0) updatedBindings[avatarId] = updatedBinding
+      else delete updatedBindings[avatarId]
+    }
+    if (updatedBindings) {
+      if (Object.keys(updatedBindings).length > 0) next.avatar_bindings = updatedBindings
+      else delete next.avatar_bindings
+    }
   }
-  if (updatedBindings) {
-    if (Object.keys(updatedBindings).length > 0) next.avatar_bindings = updatedBindings
-    else delete next.avatar_bindings
+
+  // Drop a character-level default that pointed at a removed variant.
+  const defaults = extensions.alternate_field_defaults as Record<string, string> | undefined
+  if (defaults && typeof defaults === 'object' && !Array.isArray(defaults)
+    && typeof defaults[field] === 'string' && !validIds.has(defaults[field])) {
+    const nextDefaults = { ...defaults }
+    delete nextDefaults[field]
+    if (Object.keys(nextDefaults).length > 0) next.alternate_field_defaults = nextDefaults
+    else delete next.alternate_field_defaults
   }
   return next
 }

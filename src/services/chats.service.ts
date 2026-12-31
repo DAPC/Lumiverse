@@ -244,6 +244,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 const ALTERNATE_FIELD_NAMES = new Set(["description", "personality", "scenario"]);
 
+/** Explicit per-chat choice of a character's base field; suppresses the
+ * character-level alternate-field default for that chat. */
+export const BASE_FIELD_SELECTION = "__base__";
+
 function hasAlternateVariant(character: any, field: string, variantId: string): boolean {
   const altFields = character?.extensions?.alternate_fields;
   if (!isPlainObject(altFields)) return false;
@@ -1694,7 +1698,7 @@ export function setGroupMemberAlternateFields(
     if (!ALTERNATE_FIELD_NAMES.has(field)) return null;
     if (rawVariantId === null || rawVariantId === undefined || rawVariantId === "") continue;
     if (typeof rawVariantId !== "string") return null;
-    if (!hasAlternateVariant(character, field, rawVariantId)) return null;
+    if (rawVariantId !== BASE_FIELD_SELECTION && !hasAlternateVariant(character, field, rawVariantId)) return null;
     normalized[field] = rawVariantId;
   }
 
@@ -1889,7 +1893,8 @@ export function applyChatAppearance(
     );
   } else if (action.type === "field") {
     if (!AVATAR_BINDING_FIELDS.includes(action.field as AvatarBindingField)) return null;
-    if (action.variant_id !== null && !hasAlternateVariant(character, action.field, action.variant_id)) return null;
+    if (action.variant_id !== null && action.variant_id !== BASE_FIELD_SELECTION
+      && !hasAlternateVariant(character, action.field, action.variant_id)) return null;
     const selections = getCharacterSelections(metadata, group, characterId);
     if (action.variant_id === null) delete selections[action.field];
     else selections[action.field] = action.variant_id;

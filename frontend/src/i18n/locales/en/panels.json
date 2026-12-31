@@ -1411,7 +1411,14 @@
       "default": "Default",
       "deleteVariant": "Delete variant",
       "addVariantTitle": "Add variant",
-      "fieldPlaceholder": "{{label}}..."
+      "fieldPlaceholder": "{{label}}...",
+      "setDefaultMenu": "Set as default…",
+      "defaultForCurrentChat": "Default for this chat only",
+      "defaultForAllChats": "Default for all chats",
+      "baseForCurrentChat": "Base field for this chat only",
+      "baseForAllChats": "Base field for all chats",
+      "defaultForAllChatsBadge": "Default for all chats",
+      "currentChatUnavailable": "Open a chat with this character to set a per-chat default"
     },
     "alternateName": "Alternate Character Name",
     "alternateNameHelper": "Used as {{char}} in prompts and as the chat display name. Leaves the card's title untouched.",

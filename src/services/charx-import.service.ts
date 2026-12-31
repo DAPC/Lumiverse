@@ -233,6 +233,15 @@ export async function applyCharxModulesAndAssets(
         extensions.alternate_fields = alternateFields;
       }
     }
+    if (!merge && lumiverseModules.alternate_field_defaults
+      && typeof lumiverseModules.alternate_field_defaults === "object"
+      && !Array.isArray(lumiverseModules.alternate_field_defaults)) {
+      extensions.alternate_field_defaults = lumiverseModules.alternate_field_defaults;
+      cardSvc.pruneAlternateFieldDefaults(
+        extensions,
+        (extensions.alternate_fields && typeof extensions.alternate_fields === "object" ? extensions.alternate_fields : {}),
+      );
+    }
 
     // Alternate avatars
     const altAvatars: Array<{ id: string; image_id: string; label: string }> = merge && Array.isArray(extensions.alternate_avatars) ? [...extensions.alternate_avatars] : [];

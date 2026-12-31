@@ -21,6 +21,7 @@ export const LOCAL_CHARACTER_EXTENSION_KEYS = new Set([
   "expressions",
   "expression_groups",
   "alternate_fields",
+  "alternate_field_defaults",
   "alternate_avatars",
   "avatar_bindings",
   "world_book_id",
@@ -171,6 +172,11 @@ export function buildCardReplacementInput(existing: Character, card: CreateChara
   // silently keep stale variants.
   if (card.extensions && Object.prototype.hasOwnProperty.call(card.extensions, "alternate_fields")) {
     mergedExtensions.alternate_fields = card.extensions.alternate_fields;
+    // Incoming variants are authoritative; a preserved all-chats default may
+    // reference a variant id that no longer exists.
+    if (!Object.prototype.hasOwnProperty.call(card.extensions, "alternate_field_defaults")) {
+      delete mergedExtensions.alternate_field_defaults;
+    }
   }
 
   return {

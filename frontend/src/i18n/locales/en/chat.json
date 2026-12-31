@@ -198,6 +198,8 @@
     "scenarioGroupControlled": "Scenario is controlled by Group Scenario settings.",
     "fieldVariantFor": "{{field}} variant for {{name}}",
     "fieldVariant": "{{field}} variant",
+    "baseFieldOption": "Base field",
+    "allChatsDefaultSuffix": " (default for all chats)",
     "activeCount": "{{count}} active",
     "noGroupAltFields": "No group members have alternate fields configured.",
     "noAltFields": "No alternate fields configured.",

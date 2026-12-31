@@ -196,6 +196,7 @@ const INTERNAL_EXTENSION_KEYS = new Set([
   "expressions",
   "expression_groups",
   "alternate_fields",
+  "alternate_field_defaults",
   "alternate_avatars",
   "avatar_bindings",
   "world_book_id",
@@ -374,6 +375,7 @@ export interface LumiverseModulesExport {
     groups: Record<string, Record<string, string>>;
   };
   alternate_fields?: Record<string, Array<{ id: string; label: string; content: string }>>;
+  alternate_field_defaults?: Partial<Record<"description" | "personality" | "scenario", string>>;
   alternate_avatars?: Array<{ id: string; label: string; path: string }>;
   avatar_bindings?: Record<string, { description?: string | null; personality?: string | null; scenario?: string | null; greeting_index?: number | null }>;
   landing_perspective_layers?: Array<{ id: string; label?: string; path: string; intensity: number }>;
@@ -596,6 +598,12 @@ export async function exportAsCharx(
     if (hasAny) {
       modules.alternate_fields = altFields;
     }
+  }
+
+  const altFieldDefaults = character.extensions?.alternate_field_defaults;
+  if (altFieldDefaults && typeof altFieldDefaults === "object" && !Array.isArray(altFieldDefaults)
+    && Object.keys(altFieldDefaults as Record<string, unknown>).length > 0) {
+    modules.alternate_field_defaults = altFieldDefaults;
   }
 
   const avatarBindings = character.extensions?.avatar_bindings;

@@ -22,12 +22,13 @@ function run(callback: string, deps: Record<string, unknown>) {
   return new Function(...Object.keys(deps), `${compiled}; return callback()`)(...Object.values(deps))
 }
 const pruneCompiled = new Bun.Transpiler({ loader: 'tsx' }).transformSync(`const prune = ${prune}`)
-const pruneAltSelections = new Function(`${pruneCompiled}; return prune`)()
+const pruneAltSelections = new Function('BASE_FIELD_SELECTION', `${pruneCompiled}; return prune`)('__base__')
 
 function controls(loadedCharacterIds: string[] | null, isGroupChat = false) {
   const data = run(fields, {
     activeCharacterId: 'character', characters: [{ id: 'character', extensions: {} }],
     groupCharacterIds: ['character', 'unavailable'], isGroupChat, loadedCharacterIds,
+    getAlternateFieldDefaults: () => ({}),
   })
   const patchMetadata = mock(async () => ({}))
   run(persist, { ...data, chatId: 'chat', isGroupChat, pruneAltSelections,

@@ -87,6 +87,7 @@ import { createComposerTouchFocusHandlers } from '@/lib/iosKeyboardScroll'
 import { measureComposerHeight, observeComposerMotion } from '@/lib/composerMotion'
 import { renderedPxToLayoutPx } from '@/lib/uiScale'
 import { applyChatAppearance } from '@/lib/chatAppearance'
+import { BASE_FIELD_SELECTION, getAlternateFieldDefaults } from '@/lib/avatarBindings'
 import {
   getEffectivePromptVariableValues,
   subscribePresetProfilePromptVariableChanges,
@@ -377,17 +378,23 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
 
   // Track alternate fields for the active character or group members.
   type AltFieldVariant = { id: string; label: string; content: string }
-  const { altFieldsData, groupAltFieldsData, altFieldsLoaded, groupAltFieldsLoadedIds } = useMemo(() => {
+  const { altFieldsData, groupAltFieldsData, altFieldDefaults, groupAltFieldDefaults, altFieldsLoaded, groupAltFieldsLoadedIds } = useMemo(() => {
     const single = !isGroupChat ? characters.find((character) => character.id === activeCharacterId) : undefined
     const fields = single?.extensions?.alternate_fields
     const group: Record<string, Record<string, AltFieldVariant[]>> = {}
+    const groupDefaults: Record<string, Record<string, string>> = {}
     for (const id of isGroupChat ? groupCharacterIds : []) {
-      const variants = characters.find((character) => character.id === id)?.extensions?.alternate_fields
+      const member = characters.find((character) => character.id === id)
+      const variants = member?.extensions?.alternate_fields
       if (variants && typeof variants === 'object') group[id] = variants as Record<string, AltFieldVariant[]>
+      const defaults = getAlternateFieldDefaults(member)
+      if (Object.keys(defaults).length > 0) groupDefaults[id] = defaults
     }
     return {
       altFieldsData: fields && typeof fields === 'object' ? fields as Record<string, AltFieldVariant[]> : {},
       groupAltFieldsData: group,
+      altFieldDefaults: getAlternateFieldDefaults(single),
+      groupAltFieldDefaults: groupDefaults,
       // Cached cards can populate controls immediately, but must not prune
       // valid selections before the fresh opening snapshot arrives.
       altFieldsLoaded: !!single && !!loadedCharacterIds?.includes(single.id),
@@ -410,9 +417,29 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
       .filter(Boolean) as Array<{ char: typeof characters[number]; altFields: Record<string, AltFieldVariant[]> }>
   }, [isGroupChat, groupCharacterIds, characters, groupAltFieldsData])
   const hasAltFields = isGroupChat ? groupMembersWithAltFields.length > 0 : hasSingleAltFields
+  // Effective selection per field: explicit per-chat pick wins, then the
+  // character-level default, then the base field (BASE_FIELD_SELECTION).
+  const getEffectiveAltVariantId = useCallback((
+    explicit: Record<string, string> | undefined,
+    defaults: Record<string, string>,
+    field: string,
+  ): string | null => {
+    if (explicit && explicit[field] !== undefined) return explicit[field]
+    return defaults[field] ?? null
+  }, [])
   const activeAltSelectionCount = isGroupChat
-    ? Object.values(groupAltFieldSelections).reduce((total, selections) => total + Object.keys(selections || {}).length, 0)
-    : Object.keys(altFieldSelections).length
+    ? groupMembersWithAltFields.reduce((total, { char }) => {
+        const selections = groupAltFieldSelections[char.id]
+        const defaults = groupAltFieldDefaults[char.id] || {}
+        return total + ALT_FIELD_NAMES.filter((field) => {
+          const effective = getEffectiveAltVariantId(selections, defaults, field)
+          return !!effective && effective !== BASE_FIELD_SELECTION
+        }).length
+      }, 0)
+    : ALT_FIELD_NAMES.filter((field) => {
+        const effective = getEffectiveAltVariantId(altFieldSelections, altFieldDefaults, field)
+        return !!effective && effective !== BASE_FIELD_SELECTION
+      }).length
   useEffect(() => {
     // New group members can be added after the open response. Fetch only a
     // missing record once the opening loader has finished its own fallbacks.
@@ -443,7 +470,9 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
 
     for (const [field, variantId] of Object.entries(selections)) {
       const variants = altFields?.[field]
-      if (Array.isArray(variants) && variants.some((variant) => variant.id === variantId)) {
+      if (variantId === BASE_FIELD_SELECTION) {
+        next[field] = variantId
+      } else if (Array.isArray(variants) && variants.some((variant) => variant.id === variantId)) {
         next[field] = variantId
       } else {
         changed = true
@@ -3137,14 +3166,23 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
           if (isGroupChat) {
             for (const { char, altFields } of groupMembersWithAltFields) {
               const selections = groupAltFieldSelections[char.id] || {}
-              const labels = Object.entries(selections)
-                .map(([field, variantId]) => altFields[field]?.find((v) => v.id === variantId)?.label)
+              const defaults = groupAltFieldDefaults[char.id] || {}
+              const labels = ALT_FIELD_NAMES
+                .map((field) => {
+                  const variantId = getEffectiveAltVariantId(selections, defaults, field)
+                  return variantId && variantId !== BASE_FIELD_SELECTION
+                    ? altFields[field]?.find((v) => v.id === variantId)?.label
+                    : undefined
+                })
                 .filter(Boolean)
               if (labels.length > 0) titleParts.push(`${char.name}: ${labels.join(', ')}`)
             }
           } else {
-            for (const [field, variantId] of Object.entries(altFieldSelections)) {
-              const variant = altFieldsData[field]?.find((v) => v.id === variantId)
+            for (const field of ALT_FIELD_NAMES) {
+              const variantId = getEffectiveAltVariantId(altFieldSelections, altFieldDefaults, field)
+              const variant = variantId && variantId !== BASE_FIELD_SELECTION
+                ? altFieldsData[field]?.find((v) => v.id === variantId)
+                : undefined
               if (variant) titleParts.push(`${field}: ${variant.label}`)
             }
           }
@@ -3849,7 +3887,11 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
                   )}
                   {groupMembersWithAltFields.map(({ char, altFields }) => {
                     const memberSelections = groupAltFieldSelections[char.id] || {}
-                    const memberSelectionCount = Object.keys(memberSelections).length
+                    const memberDefaultsForCount = groupAltFieldDefaults[char.id] || {}
+                    const memberSelectionCount = ALT_FIELD_NAMES.filter((field) => {
+                      const effective = getEffectiveAltVariantId(memberSelections, memberDefaultsForCount, field)
+                      return !!effective && effective !== BASE_FIELD_SELECTION
+                    }).length
                     return (
                       <div
                         key={char.id}
@@ -3887,7 +3929,11 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
                           {ALT_FIELD_NAMES.map((field) => {
                             const variants = altFields[field]
                             if (!Array.isArray(variants) || variants.length === 0) return null
-                            const selectedId = memberSelections[field] || ''
+                            const memberDefaults = groupAltFieldDefaults[char.id] || {}
+                            const explicitId = memberSelections[field]
+                            const defaultId = memberDefaults[field] ?? null
+                            const selectedId = getEffectiveAltVariantId(memberSelections, memberDefaults, field) || ''
+                            const defaultVariant = defaultId ? variants.find((v) => v.id === defaultId) : undefined
                             const isScenarioDisabled = field === 'scenario' && groupScenarioMode !== 'individual'
                             return (
                               <label key={field} style={{ display: 'grid', gridTemplateColumns: '82px minmax(0, 1fr)', gap: 8, alignItems: 'center' }}>
@@ -3914,9 +3960,12 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
                                   title={isScenarioDisabled ? t('quickMenu.scenarioGroupControlled') : undefined}
                                   onChange={(e) => handleGroupAltFieldSelect(char.id, field, e.target.value || null)}
                                 >
-                                  <option value="">{t('defaultOption')}</option>
+                                  <option value="">{defaultVariant ? `${t('defaultOption')} · ${defaultVariant.label}` : t('defaultOption')}</option>
+                                  {(defaultId || explicitId === BASE_FIELD_SELECTION) && (
+                                    <option value={BASE_FIELD_SELECTION}>{t('quickMenu.baseFieldOption')}</option>
+                                  )}
                                   {variants.map((v) => (
-                                    <option key={v.id} value={v.id}>{v.label}</option>
+                                    <option key={v.id} value={v.id}>{v.id === defaultId ? `${v.label}${t('quickMenu.allChatsDefaultSuffix')}` : v.label}</option>
                                   ))}
                                 </select>
                               </label>
@@ -3935,8 +3984,12 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
                   {ALT_FIELD_NAMES.map((field) => {
                     const variants = altFieldsData[field]
                     if (!Array.isArray(variants) || variants.length === 0) return null
-                    const selectedId = altFieldSelections[field] || ''
-                    const isOverridden = !!selectedId
+                    const explicitId = altFieldSelections[field]
+                    const defaultId = altFieldDefaults[field] ?? null
+                    const effectiveId = getEffectiveAltVariantId(altFieldSelections, altFieldDefaults, field)
+                    const selectedId = effectiveId || ''
+                    const defaultVariant = defaultId ? variants.find((v) => v.id === defaultId) : undefined
+                    const isOverridden = !!selectedId && selectedId !== BASE_FIELD_SELECTION
                     return (
                       <div
                         key={field}
@@ -3984,9 +4037,12 @@ function InputAreaNative({ chatId, onNavigateHome, onOpenChatFind }: InputAreaPr
                           value={selectedId}
                           onChange={(e) => handleAltFieldSelect(field, e.target.value || null)}
                         >
-                          <option value="">{t('defaultOption')}</option>
+                          <option value="">{defaultVariant ? `${t('defaultOption')} · ${defaultVariant.label}` : t('defaultOption')}</option>
+                          {(defaultId || explicitId === BASE_FIELD_SELECTION) && (
+                            <option value={BASE_FIELD_SELECTION}>{t('quickMenu.baseFieldOption')}</option>
+                          )}
                           {variants.map((v) => (
-                            <option key={v.id} value={v.id}>{v.label}</option>
+                            <option key={v.id} value={v.id}>{v.id === defaultId ? `${v.label}${t('quickMenu.allChatsDefaultSuffix')}` : v.label}</option>
                           ))}
                         </select>
                       </div>

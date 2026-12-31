@@ -1,9 +1,10 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Plus, X, Pencil, Check } from 'lucide-react'
+import { Plus, X, Pencil, Check, ChevronDown, Star } from 'lucide-react'
 import { ExpandableTextarea } from '@/components/shared/ExpandedTextEditor'
 import TokenCountButton from '@/components/shared/TokenCountButton'
+import { BASE_FIELD_SELECTION } from '@/lib/avatarBindings'
 import { uuidv7 } from '@/lib/uuid'
 import styles from './AlternateFieldEditor.module.css'
 import editorStyles from './CharacterEditorPage.module.css'
@@ -26,6 +27,15 @@ interface Props {
   /** Called when the alternate variants array changes. */
   onAlternatesChange: (variants: AlternateFieldVariant[]) => void
   rows?: number
+  /** Variant id that is the character-level (all chats) default for this field, if any. */
+  defaultVariantId?: string | null
+  /** Effective variant id in the current chat (null = base field);
+   * undefined when no chat with this character is open. */
+  currentChatVariantId?: string | null
+  /** Set the character-level default variant (null = base field). */
+  onSetDefaultForAllChats?: (variantId: string | null) => void
+  /** Set the current chat's selection (a variant id, or BASE_FIELD_SELECTION). */
+  onSetDefaultForCurrentChat?: (variantId: string) => void
 }
 
 export default function AlternateFieldEditor({
@@ -36,11 +46,17 @@ export default function AlternateFieldEditor({
   onChange,
   onAlternatesChange,
   rows = 4,
+  defaultVariantId = null,
+  currentChatVariantId,
+  onSetDefaultForAllChats,
+  onSetDefaultForCurrentChat,
 }: Props) {
   const { t } = useTranslation('panels')
   const { t: tc } = useTranslation('common')
   const hasAlternates = alternates && alternates.length > 0
+  const hasDefaultMenu = !!(onSetDefaultForAllChats || onSetDefaultForCurrentChat)
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null) // null = default
+  const [openDefaultMenuId, setOpenDefaultMenuId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -126,6 +142,80 @@ export default function AlternateFieldEditor({
     setRenamingId(null)
   }, [renamingId, renameValue, alternates, onAlternatesChange])
 
+  // In-flow panel rendered below the variant bar (not a floating popover),
+  // so it expands the layout instead of overlaying/clipping.
+  const renderDefaultPanel = () => {
+    if (!openDefaultMenuId) return null
+    const targetVariantId = openDefaultMenuId === 'default' ? null : openDefaultMenuId
+    const isVariant = targetVariantId !== null
+    const currentChatActive = currentChatVariantId !== undefined
+      && (isVariant ? currentChatVariantId === targetVariantId : currentChatVariantId === null)
+    const allChatsActive = isVariant
+      ? defaultVariantId === targetVariantId
+      : !defaultVariantId
+    const close = () => setOpenDefaultMenuId(null)
+
+    return (
+      <div className={styles.variantMenuPanel} role="menu">
+        <button
+          type="button"
+          role="menuitem"
+          className={styles.variantMenuItem}
+          disabled={!currentChatActive && !onSetDefaultForCurrentChat}
+          onClick={() => {
+            onSetDefaultForCurrentChat?.(isVariant ? targetVariantId : BASE_FIELD_SELECTION)
+            close()
+          }}
+        >
+          <span className={styles.variantMenuCheck}>{currentChatActive && <Check size={12} />}</span>
+          <span className={styles.variantMenuItemText}>
+            {t(isVariant ? 'characterEditor.alternateField.defaultForCurrentChat' : 'characterEditor.alternateField.baseForCurrentChat')}
+            {currentChatVariantId === undefined && (
+              <span className={styles.variantMenuHint}>
+                {t('characterEditor.alternateField.currentChatUnavailable')}
+              </span>
+            )}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className={styles.variantMenuItem}
+          disabled={!onSetDefaultForAllChats || (!isVariant && allChatsActive)}
+          onClick={() => {
+            onSetDefaultForAllChats?.(isVariant ? targetVariantId : null)
+            close()
+          }}
+        >
+          <span className={styles.variantMenuCheck}>{allChatsActive && <Check size={12} />}</span>
+          <span className={styles.variantMenuItemText}>
+            {t(isVariant ? 'characterEditor.alternateField.defaultForAllChats' : 'characterEditor.alternateField.baseForAllChats')}
+          </span>
+        </button>
+      </div>
+    )
+  }
+
+  const renderDefaultMenuButton = (targetVariantId: string | null) => {
+    if (!hasDefaultMenu) return null
+    const menuId = targetVariantId ?? 'default'
+    return (
+      <button
+        type="button"
+        className={styles.variantMenuBtn}
+        title={t('characterEditor.alternateField.setDefaultMenu')}
+        aria-haspopup="menu"
+        aria-expanded={openDefaultMenuId === menuId}
+        onClick={(e) => {
+          e.stopPropagation()
+          setOpenDefaultMenuId((prev) => (prev === menuId ? null : menuId))
+        }}
+      >
+        <ChevronDown size={12} />
+      </button>
+    )
+  }
+
   // No alternates: render like original Field, with an "Add variant" link
   if (!hasAlternates) {
     return (
@@ -163,13 +253,16 @@ export default function AlternateFieldEditor({
 
       {/* Variant tabs */}
       <div className={styles.variantBar}>
-        <button
-          type="button"
-          className={`${styles.variantTab} ${!activeVariantId ? styles.variantTabActive : ''}`}
-          onClick={() => setActiveVariantId(null)}
-        >
-          {t('characterEditor.alternateField.default')}
-        </button>
+        <div className={styles.variantTabWrapper}>
+          <button
+            type="button"
+            className={`${styles.variantTab} ${!activeVariantId ? styles.variantTabActive : ''}`}
+            onClick={() => { setActiveVariantId(null); setOpenDefaultMenuId(null) }}
+          >
+            {t('characterEditor.alternateField.default')}
+          </button>
+          {renderDefaultMenuButton(null)}
+        </div>
         {alternates!.map((variant) => (
           <div key={variant.id} className={styles.variantTabWrapper}>
             {renamingId === variant.id ? (
@@ -193,11 +286,15 @@ export default function AlternateFieldEditor({
               <button
                 type="button"
                 className={`${styles.variantTab} ${activeVariantId === variant.id ? styles.variantTabActive : ''}`}
-                onClick={() => setActiveVariantId(variant.id)}
+                onClick={() => { setActiveVariantId(variant.id); setOpenDefaultMenuId(null) }}
               >
                 {variant.label}
+                {variant.id === defaultVariantId && (
+                  <Star size={10} className={styles.variantDefaultStar} aria-label={t('characterEditor.alternateField.defaultForAllChatsBadge')} />
+                )}
               </button>
             )}
+            {renamingId !== variant.id && renderDefaultMenuButton(variant.id)}
             {activeVariantId === variant.id && renamingId !== variant.id && (
               <div className={styles.variantActions}>
                 <button type="button" onClick={() => handleStartRename(variant)} title={tc('actions.edit')}>
@@ -214,6 +311,8 @@ export default function AlternateFieldEditor({
           <Plus size={12} />
         </button>
       </div>
+
+      {hasDefaultMenu && renderDefaultPanel()}
 
       {/* Active variant textarea */}
       <ExpandableTextarea

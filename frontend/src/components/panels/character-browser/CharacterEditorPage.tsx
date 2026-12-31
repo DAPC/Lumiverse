@@ -88,7 +88,7 @@ import { DndContext, useScaledSortableStyle } from '@/lib/dndUiScale'
 import { useFolders } from '@/hooks/useFolders'
 import { setCharacterEditorController, syncCharacterEditorState } from '@/lib/spindle/character-editor-helper'
 import { applyChatAppearance } from '@/lib/chatAppearance'
-import { setAlternateFieldVariants, type AvatarBindingField, type AvatarBindings } from '@/lib/avatarBindings'
+import { BASE_FIELD_SELECTION, setAlternateFieldDefault, setAlternateFieldVariants, type AvatarBindingField, type AvatarBindings } from '@/lib/avatarBindings'
 import styles from './CharacterEditorPage.module.css'
 import clsx from 'clsx'
 import {
@@ -412,6 +412,7 @@ export default function CharacterEditorPage() {
   const setPendingWorldBookEditId = useStore((s) => s.setPendingWorldBookEditId)
   const allCharacters = useStore((s) => s.characters)
   const activeChatId = useStore((s) => s.activeChatId)
+  const activeChatMetadata = useStore((s) => s.activeChatMetadata)
   const activeCharacterId = useStore((s) => s.activeCharacterId)
   const activeChatAvatarId = useStore((s) => s.activeChatAvatarId)
   const setActiveChatWallpaper = useStore((s) => s.setActiveChatWallpaper)
@@ -1063,6 +1064,56 @@ export default function CharacterEditorPage() {
       mutateExtensions((ext) => setAlternateFieldVariants(ext, field, variants), false)
     },
     [mutateExtensions]
+  )
+
+  const handleAlternateDefaultChange = useCallback(
+    (field: AvatarBindingField, variantId: string | null) => {
+      mutateExtensions((ext) => setAlternateFieldDefault(ext, field, variantId), false)
+    },
+    [mutateExtensions]
+  )
+
+  // The character being edited is part of the chat currently open behind the
+  // editor (solo character, group primary, or a group member).
+  const editingInActiveChat = !!activeChatId && !!editingCharacterId && (
+    editingCharacterId === activeCharacterId
+    || (activeChatMetadata?.group === true
+      && Array.isArray(activeChatMetadata.character_ids)
+      && activeChatMetadata.character_ids.includes(editingCharacterId))
+  )
+
+  /** Effective variant for a field in the current chat: its explicit
+   * selection wins, then the character-level default, then the base field. */
+  const getCurrentChatVariantId = useCallback(
+    (field: AvatarBindingField): string | null | undefined => {
+      if (!editingInActiveChat || !editingCharacterId) return undefined
+      const defaults = isRecord(workingExtensions.alternate_field_defaults)
+        ? workingExtensions.alternate_field_defaults
+        : {}
+      const explicit = (activeChatMetadata?.group === true
+        ? activeChatMetadata.group_alternate_field_selections?.[editingCharacterId]?.[field]
+        : activeChatMetadata?.alternate_field_selections?.[field]) as string | undefined
+      const effective = explicit !== undefined
+        ? explicit
+        : (typeof defaults[field] === 'string' ? defaults[field] : null)
+      return effective === BASE_FIELD_SELECTION ? null : (effective ?? null)
+    },
+    [activeChatMetadata, editingCharacterId, editingInActiveChat, workingExtensions.alternate_field_defaults]
+  )
+
+  const handleCurrentChatAlternateDefault = useCallback(
+    async (field: AvatarBindingField, variantId: string) => {
+      if (!activeChatId || !character || !editingInActiveChat) return
+      try {
+        await flushExtensionsSave()
+        const latestCharacter = useStore.getState().characters.find((entry) => entry.id === character.id) || character
+        await applyChatAppearance(activeChatId, latestCharacter, { type: 'field', field, variant_id: variantId })
+      } catch (err) {
+        console.error('[Editor] Alternate field default failed:', err)
+        toast.error(err instanceof Error ? err.message : 'Failed to change alternate field')
+      }
+    },
+    [activeChatId, character, editingInActiveChat, flushExtensionsSave]
   )
 
   const handleAlternateAvatarsChange = useCallback(
@@ -2116,6 +2167,10 @@ export default function CharacterEditorPage() {
                         alternates={workingExtensions.alternate_fields?.description}
                         onChange={(v) => handleFieldChange('description', v)}
                         onAlternatesChange={(variants) => handleAlternatesChange('description', variants)}
+                        defaultVariantId={(workingExtensions.alternate_field_defaults as Record<string, string> | undefined)?.description ?? null}
+                        currentChatVariantId={getCurrentChatVariantId('description')}
+                        onSetDefaultForAllChats={(variantId) => handleAlternateDefaultChange('description', variantId)}
+                        onSetDefaultForCurrentChat={editingInActiveChat ? (variantId) => { void handleCurrentChatAlternateDefault('description', variantId) } : undefined}
                         rows={5}
                       />
                       <AlternateFieldEditor
@@ -2125,6 +2180,10 @@ export default function CharacterEditorPage() {
                         alternates={workingExtensions.alternate_fields?.personality}
                         onChange={(v) => handleFieldChange('personality', v)}
                         onAlternatesChange={(variants) => handleAlternatesChange('personality', variants)}
+                        defaultVariantId={(workingExtensions.alternate_field_defaults as Record<string, string> | undefined)?.personality ?? null}
+                        currentChatVariantId={getCurrentChatVariantId('personality')}
+                        onSetDefaultForAllChats={(variantId) => handleAlternateDefaultChange('personality', variantId)}
+                        onSetDefaultForCurrentChat={editingInActiveChat ? (variantId) => { void handleCurrentChatAlternateDefault('personality', variantId) } : undefined}
                         rows={4}
                       />
                       <AlternateFieldEditor
@@ -2134,6 +2193,10 @@ export default function CharacterEditorPage() {
                         alternates={workingExtensions.alternate_fields?.scenario}
                         onChange={(v) => handleFieldChange('scenario', v)}
                         onAlternatesChange={(variants) => handleAlternatesChange('scenario', variants)}
+                        defaultVariantId={(workingExtensions.alternate_field_defaults as Record<string, string> | undefined)?.scenario ?? null}
+                        currentChatVariantId={getCurrentChatVariantId('scenario')}
+                        onSetDefaultForAllChats={(variantId) => handleAlternateDefaultChange('scenario', variantId)}
+                        onSetDefaultForCurrentChat={editingInActiveChat ? (variantId) => { void handleCurrentChatAlternateDefault('scenario', variantId) } : undefined}
                         rows={3}
                       />
                     </>

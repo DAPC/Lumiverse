@@ -48,9 +48,100 @@
 }
 
 .variantTabWrapper {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
+}
+
+.variantTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.variantDefaultStar {
+  color: currentColor;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.variantMenuBtn {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--lumiverse-text-dim);
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0;
+  flex-shrink: 0;
+  transition: color var(--lumiverse-transition-fast);
+}
+
+.variantMenuBtn:hover {
+  color: var(--lumiverse-text);
+  background: var(--lumiverse-fill-hover);
+}
+
+/* In-flow expanding panel below the variant bar. Uses the opaque surface
+   token (theme fills like --lumiverse-fill are translucent). */
+.variantMenuPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 6px;
+  background: var(--lumiverse-bg-opaque, var(--lumiverse-bg-elevated, var(--lumiverse-fill-hover)));
+  border: 1px solid var(--lumiverse-border);
+  border-radius: 8px;
+}
+
+.variantMenuItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: calc(12px * var(--lumiverse-font-scale, 1));
+  color: var(--lumiverse-text);
+  background: none;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.variantMenuItem:hover:not(:disabled) {
+  background: var(--lumiverse-fill-hover);
+}
+
+.variantMenuItem:disabled {
+  color: var(--lumiverse-text-dim);
+  cursor: default;
+}
+
+.variantMenuItemText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.variantMenuHint {
+  font-size: calc(10px * var(--lumiverse-font-scale, 1));
+  color: var(--lumiverse-text-dim);
+}
+
+.variantMenuCheck {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lumiverse-primary);
   flex-shrink: 0;
 }
 

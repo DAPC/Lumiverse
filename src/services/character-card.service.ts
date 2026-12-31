@@ -428,6 +428,31 @@ export function mergeSillyTavernAlternateFields(extensions: Record<string, any>)
     normalized[targetKey] = [...existing, ...added];
   }
   extensions.alternate_fields = normalized;
+  pruneAlternateFieldDefaults(extensions, normalized);
+}
+
+/**
+ * Drops `extensions.alternate_field_defaults` entries (variant id per field)
+ * that do not reference an existing variant of a supported field.
+ */
+export function pruneAlternateFieldDefaults(
+  extensions: Record<string, any>,
+  alternateFields: Record<string, any>,
+): void {
+  const defaults = extensions.alternate_field_defaults;
+  if (!defaults || typeof defaults !== "object" || Array.isArray(defaults)) return;
+
+  const pruned: Record<string, string> = {};
+  for (const field of ["description", "personality", "scenario"]) {
+    const variantId = defaults[field];
+    const variants = alternateFields[field];
+    if (typeof variantId !== "string" || !Array.isArray(variants)) continue;
+    if (variants.some((v) => v && typeof v === "object" && v.id === variantId)) {
+      pruned[field] = variantId;
+    }
+  }
+  if (Object.keys(pruned).length > 0) extensions.alternate_field_defaults = pruned;
+  else delete extensions.alternate_field_defaults;
 }
 
 /**
@@ -763,6 +788,7 @@ export interface LumiverseModules {
     groups: Record<string, Record<string, string>>;
   };
   alternate_fields?: Record<string, Array<{ id: string; label: string; content: string }>>;
+  alternate_field_defaults?: Partial<Record<"description" | "personality" | "scenario", string>>;
   alternate_avatars?: Array<{ id: string; label: string; path: string }>;
   avatar_bindings?: Record<string, { description?: string | null; personality?: string | null; scenario?: string | null; greeting_index?: number | null }>;
   landing_perspective_layers?: Array<{ id: string; label?: string; path: string; intensity: number }>;
