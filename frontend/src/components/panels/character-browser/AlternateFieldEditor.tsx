@@ -132,13 +132,12 @@ export default function AlternateFieldEditor({
   )
 
   const handleDuplicateDefault = useCallback(() => {
-    if (!alternates) return
     const copy: AlternateFieldVariant = {
       id: uuidv7(),
       label: `${t('characterEditor.alternateField.default')} (${tc('actions.copy')})`,
       content: value,
     }
-    onAlternatesChange([copy, ...alternates])
+    onAlternatesChange([copy, ...(alternates || [])])
     setActiveVariantId(copy.id)
     setOpenDefaultMenuId(null)
   }, [alternates, onAlternatesChange, tc, t, value])
@@ -254,6 +253,14 @@ export default function AlternateFieldEditor({
           <span className={editorStyles.fieldLabel}>{label}</span>
           <div className={styles.headerActions}>
             <TokenCountButton text={value} />
+            <button
+              type="button"
+              className={styles.variantMenuBtn}
+              title={t('characterEditor.alternateField.duplicateVariant')}
+              onClick={handleDuplicateDefault}
+            >
+              <Copy size={11} />
+            </button>
             <button type="button" className={styles.addVariantLink} onClick={handleAddVariant}>
               <Plus size={11} />
               {t('characterEditor.alternateField.addVariant')}
