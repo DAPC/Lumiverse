@@ -143,6 +143,7 @@ export default function GreetingNav({ message, chatId, variant = 'minimal' }: Gr
     <>
       <button
         type="button"
+        data-screenshot-exclude
         className={clsx(styles.indicator, variant === 'bubble' && styles.indicatorBubble)}
         onClick={() => setPickerOpen(true)}
         title={t('greetingNav.browseGreetings')}

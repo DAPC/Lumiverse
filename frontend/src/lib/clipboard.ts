@@ -92,6 +92,39 @@ export async function copyImageToClipboard(src: string): Promise<void> {
   }
 }
 
+/**
+ * Copies a PNG blob (or a promise of one) to the system clipboard. Accepts a
+ * promise so callers can hand the in-flight render to `ClipboardItem`
+ * synchronously inside the click handler — Safari drops its user-activation
+ * if `write()` is only called after an `await`. Throws if the clipboard
+ * image API is unavailable or the write is rejected.
+ */
+export async function copyPngBlobToClipboard(source: Blob | Promise<Blob>): Promise<void> {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+    throw new Error('The clipboard image API is not available in this browser.')
+  }
+
+  const toPng = async (): Promise<Blob> => {
+    const blob = await source
+    return blob.type === 'image/png' ? blob : blobToPng(blob)
+  }
+
+  try {
+    // Passing a promise to ClipboardItem keeps Safari's user-activation alive
+    // (it rejects an async write that awaits before calling write()).
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPng() })])
+  } catch {
+    // Some engines reject a promise-valued ClipboardItem — retry with a
+    // fully-resolved blob.
+    const png = await toPng()
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    } catch (error) {
+      throw describeClipboardFailure(error, IMAGE_CLIPBOARD_FAILURE)
+    }
+  }
+}
+
 async function blobToPng(blob: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(blob)
   try {

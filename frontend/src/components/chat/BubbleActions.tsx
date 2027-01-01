@@ -1,8 +1,10 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Copy, Check, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
+import { Copy, Check, Pencil, Trash2, Camera, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
+import { Spinner } from '@/components/shared/Spinner'
+import { useMessageScreenshot } from '@/hooks/useMessageScreenshot'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import styles from './BubbleActions.module.css'
 
@@ -52,6 +54,7 @@ export default function BubbleActions({
   const { t } = useTranslation('chat')
   const { t: tc } = useTranslation('common')
   const [copied, setCopied] = useState(false)
+  const { screenshotBusy, screenshotDone, copyScreenshot } = useMessageScreenshot()
 
   const handleCopy = useCallback(() => {
     copyTextToClipboard(content).catch(console.error)
@@ -69,7 +72,7 @@ export default function BubbleActions({
   const showStopIcon = !!(isGenerating || isPlaying)
 
   return (
-    <div data-component="BubbleActions" className={className ? `${styles.pill} ${className}` : styles.pill}>
+    <div data-component="BubbleActions" data-screenshot-exclude className={className ? `${styles.pill} ${className}` : styles.pill}>
       <button type="button" onClick={handleCopy} title={tc('actions.copy')} aria-label={tc('actions.copy')}>
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
@@ -132,6 +135,15 @@ export default function BubbleActions({
           <BarChart3 size={13} />
         </button>
       )}
+      <button
+        type="button"
+        onClick={(e) => { void copyScreenshot(e.currentTarget) }}
+        disabled={screenshotBusy}
+        title={t('messageActions.copyScreenshot')}
+        aria-label={t('messageActions.copyScreenshot')}
+      >
+        {screenshotBusy ? <Spinner size={13} /> : screenshotDone ? <Check size={13} /> : <Camera size={13} />}
+      </button>
       <button type="button" onClick={onDelete} title={tc('actions.delete')} aria-label={tc('actions.delete')}>
         <Trash2 size={13} />
       </button>

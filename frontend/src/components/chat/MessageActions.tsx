@@ -1,8 +1,10 @@
-import { Pencil, Trash2, Copy, Check, BarChart3, EyeOff, Eye, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
+import { Pencil, Trash2, Copy, Check, BarChart3, Camera, EyeOff, Eye, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/shared/FormComponents'
+import { Spinner } from '@/components/shared/Spinner'
+import { useMessageScreenshot } from '@/hooks/useMessageScreenshot'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import styles from './MessageActions.module.css'
 
@@ -52,6 +54,7 @@ export default function MessageActions({
 }: MessageActionsProps) {
   const { t } = useTranslation('chat')
   const [copied, setCopied] = useState(false)
+  const { screenshotBusy, screenshotDone, copyScreenshot } = useMessageScreenshot()
 
   const handleCopy = useCallback(() => {
     copyTextToClipboard(content).catch(console.error)
@@ -76,7 +79,7 @@ export default function MessageActions({
       : t('messageActions.setContextAnchor')
 
   return (
-    <div className={styles.actions}>
+    <div className={styles.actions} data-screenshot-exclude>
       <Button size="icon-sm" variant="ghost" onClick={onEdit} title={t('messageActions.edit')} aria-label={t('messageActions.edit')}>
         <Pencil size={13} />
       </Button>
@@ -129,6 +132,16 @@ export default function MessageActions({
           <BarChart3 size={13} />
         </Button>
       )}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        onClick={(e) => { void copyScreenshot(e.currentTarget) }}
+        disabled={screenshotBusy}
+        title={t('messageActions.copyScreenshot')}
+        aria-label={t('messageActions.copyScreenshot')}
+      >
+        {screenshotBusy ? <Spinner size={13} /> : screenshotDone ? <Check size={13} /> : <Camera size={13} />}
+      </Button>
       <Button size="icon-sm" variant="danger-ghost" onClick={onDelete} title={t('messageActions.delete')} aria-label={t('messageActions.delete')}>
         <Trash2 size={13} />
       </Button>

@@ -49,6 +49,7 @@
     "fflate": "^0.8.3",
     "fuse.js": "^7.0.0",
     "highlight.js": "^11.11.1",
+    "html-to-image": "^2.3.105",
     "i18next": "^26.3.4",
     "lucide-react": "^0.468.0",
     "lumiverse-spindle-types": "0.6.88",

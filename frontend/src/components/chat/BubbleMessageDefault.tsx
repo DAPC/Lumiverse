@@ -5,7 +5,7 @@
 import { useRef, useCallback, useState, useMemo, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
-import { Copy, Pencil, Trash2, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
+import { Copy, Pencil, Trash2, Camera, EyeOff, Eye, BarChart3, Volume2, Square, Anchor, RotateCw } from 'lucide-react'
 import { IconGitFork } from '@tabler/icons-react'
 import MessageContent from './MessageContent'
 import MessageEditArea from './MessageEditArea'
@@ -25,6 +25,7 @@ import ConfirmationModal from '@/components/shared/ConfirmationModal'
 import useSwipeAction from '@/hooks/useSwipeAction'
 import useSwipeGesture from '@/hooks/useSwipeGesture'
 import { useMessageContextMenu } from '@/hooks/useMessageContextMenu'
+import { useMessageScreenshot } from '@/hooks/useMessageScreenshot'
 import { useMessagePlayback } from '@/hooks/useMessagePlayback'
 import { scheduleReplay as scheduleSpindleInjectionReplay } from '@/lib/spindle/dom-injection-registry'
 import { useStore } from '@/store'
@@ -125,6 +126,7 @@ function MetaPill({ index, timestamp, tokenCount, isHidden, isUser, generationMe
   return (
     <span
       ref={pillRef}
+      data-message-meta-pill
       className={styles.metaPill}
       onMouseEnter={hasGenerationDetails ? handleMouseEnter : undefined}
       onMouseLeave={hasGenerationDetails ? handleMouseLeave : undefined}
@@ -272,6 +274,7 @@ export default function BubbleMessageDefault({
 
   const { position: contextMenuPos, close: closeContextMenu, copy: handleCopy, handlers: contextMenuHandlers } =
     useMessageContextMenu(cardRef, canOpenContextMenu, message.content)
+  const { copyScreenshot } = useMessageScreenshot()
 
   const contextAction = useCallback((action: () => void) => {
     closeContextMenu()
@@ -284,6 +287,12 @@ export default function BubbleMessageDefault({
       label: tc('actions.copy'),
       icon: <Copy size={14} />,
       onClick: () => contextAction(handleCopy),
+    },
+    {
+      key: 'copy-screenshot',
+      label: t('messageActions.copyScreenshot'),
+      icon: <Camera size={14} />,
+      onClick: () => contextAction(() => { void copyScreenshot(cardRef.current) }),
     },
     {
       key: 'edit',
@@ -344,7 +353,7 @@ export default function BubbleMessageDefault({
       onClick: () => contextAction(handleDelete),
     },
   ], [
-    canRegenerate, canUseTtsAction, contextAction, handleCopy, handleDelete, handleEdit, handleFork, handleRegenerate,
+    canRegenerate, canUseTtsAction, contextAction, copyScreenshot, handleCopy, handleDelete, handleEdit, handleFork, handleRegenerate,
     handlePromptBreakdown, handleToggleHidden, handleToggleContextAnchor, hasSavedAudio, isGenerating, isHidden, isContextAnchor, isPlaying, isUser,
     togglePlayback, t, tc,
   ])
