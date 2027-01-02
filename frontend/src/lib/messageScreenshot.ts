@@ -64,23 +64,37 @@ function capturePixelRatio(width: number, height: number): number {
   return Math.min(deviceRatio, areaRatio, edgeRatio)
 }
 
-function forceMetaPillSingleLine(pill: HTMLElement): void {
-  pill.style.flexWrap = 'nowrap'
-  pill.style.maxWidth = 'none'
-  pill.style.whiteSpace = 'nowrap'
+/**
+ * Clone-only layout fixes for elements whose shrink-to-fit/flex sizing
+ * resolves too narrow inside the SVG snapshot, wrapping text that fits on
+ * one line on screen:
+ * - `[data-message-meta-pill]` (`#3 · Dec 30, 5:41 PM · 1.2k tok`) is an
+ *   inline-flex with `flex-wrap: wrap` + `max-width: 100%`; its segments
+ *   stack onto multiple lines in the clone.
+ * - `[data-screenshot-nowrap]` (the reasoning toggle's "Thought for 8s"
+ *   label) is a flex item that shrinks to its longest word in the clone at
+ *   phone widths, dropping the duration onto a second line. Paired with
+ *   `[data-screenshot-overflow-visible]` on its container so a borderline
+ *   few pixels paint into the padding instead of clipping the seconds.
+ * The live UI is untouched.
+ */
+function applyScreenshotCloneFixes(node: HTMLElement): void {
+  if (node.hasAttribute('data-message-meta-pill')) {
+    node.style.flexWrap = 'nowrap'
+    node.style.maxWidth = 'none'
+    node.style.whiteSpace = 'nowrap'
+  }
+  if (node.hasAttribute('data-screenshot-nowrap')) {
+    node.style.whiteSpace = 'nowrap'
+    node.style.flexShrink = '0'
+  }
+  if (node.hasAttribute('data-screenshot-overflow-visible')) {
+    node.style.overflow = 'visible'
+  }
 }
 
-/**
- * The meta pill (`#3 · Dec 30, 5:41 PM · 1.2k tok`) is an inline-flex with
- * `flex-wrap: wrap` + `max-width: 100%` for assistant messages. Inside the
- * SVG clone its shrink-to-fit width resolves too narrow, so its segments
- * wrap onto stacked lines that never occur on screen. Force it back to a
- * single line in the detached copy; the live UI is untouched.
- */
-function keepMetaPillOnOneLine(_original: CaptureNode, copy: CaptureNode): void {
-  if (copy instanceof HTMLElement && copy.hasAttribute('data-message-meta-pill')) {
-    forceMetaPillSingleLine(copy)
-  }
+function applyScreenshotCloneFixesOnClone(_original: CaptureNode, copy: CaptureNode): void {
+  if (copy instanceof HTMLElement) applyScreenshotCloneFixes(copy)
 }
 
 /**
@@ -96,7 +110,9 @@ async function measureHeightAfterExclusions(element: HTMLElement): Promise<numbe
   try {
     const clone = element.cloneNode(true) as HTMLElement
     clone.querySelectorAll(EXCLUDED_SELECTORS.join(',')).forEach((node) => node.remove())
-    clone.querySelectorAll<HTMLElement>('[data-message-meta-pill]').forEach(forceMetaPillSingleLine)
+    clone
+      .querySelectorAll<HTMLElement>('[data-message-meta-pill], [data-screenshot-nowrap], [data-screenshot-overflow-visible]')
+      .forEach(applyScreenshotCloneFixes)
     clone.style.width = `${element.offsetWidth}px`
     clone.style.height = 'auto'
 
@@ -141,7 +157,7 @@ export async function captureElementAsPngBlob(element: HTMLElement): Promise<Blo
     pixelRatio: capturePixelRatio(width, height),
     backgroundColor: resolveBackdropColor(element),
     exclude: [...EXCLUDED_SELECTORS],
-    onCloneNode: keepMetaPillOnOneLine,
+    onCloneNode: applyScreenshotCloneFixesOnClone,
     imagePlaceholder: IMAGE_PLACEHOLDER,
     cacheBust: true,
   })

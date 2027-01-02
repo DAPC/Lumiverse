@@ -135,6 +135,7 @@ export default function ReasoningBlock({ reasoning, reasoningDuration, reasoning
   return (
     <div
       ref={containerRef}
+      data-screenshot-overflow-visible
       className={clsx(styles.container, variant === 'bubble' && styles.bubble, align === 'right' && styles.alignRight)}
     >
       <button
@@ -146,7 +147,7 @@ export default function ReasoningBlock({ reasoning, reasoningDuration, reasoning
       >
         <ChevronRight className={clsx(styles.chevron, isOpen && styles.chevronOpen)} />
         <Brain className={styles.brain} />
-        <span className={styles.label}>{label}</span>
+        <span className={styles.label} data-screenshot-nowrap>{label}</span>
       </button>
       <div className={clsx(styles.bodyWrapper, isOpen && styles.bodyWrapperOpen)}>
         <div className={styles.bodyInner}>
